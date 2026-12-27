@@ -24,4 +24,4 @@ const CHARS = [
   { name: 'Quentin', nick: 'L’homme du money time', point: 8, tir: 8, atout: 'Score serré', key: 'serre', does: 'En fin de partie, quand le score est serré, il est deux fois plus précis.', bio: 'Plus la fin approche, moins il tremble.', bg: '#e3cfa0',
     look: { shirt: 0x1b1c20, pants: 0x24252b, hair: 0x3a2e27, skin: 0xe0ab8b, brow: 0x2b201a, fine: true, stubble: true, brush: true, glasses: 0x15161a, zip: true, stripes: 0xf3f1ec, belly: .14, tall: 1.02 } },
 ];
-const ME = CHARS.length - 1; // le personnage du joueur
+const ME = CHARS.length - 1; // personnage du joueur au départ ; il peut en incarner n'importe quel autre

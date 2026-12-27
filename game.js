@@ -216,7 +216,7 @@ const count = () => { game.left = game.hand.map(h => h.reduce((a, b) => a + b, 0
 
 function clear() { run++; waiters = []; all().forEach(drop); balls = []; jack = shot = target = null; dents.forEach(d => d.visible = false); Object.values(people).forEach(r => r.visible = false); hand.visible = false; near = false; slow = 0; hush(); charge = -1; drag = null; tossing = fast = false; pass = null; $('mates').hidden = $('keep').hidden = true; phase = 'idle'; }
 function hudScore() {
-  $('serre').hidden = !clutch();
+  giftUI();
   $('sme').textContent = game.train ? game.st.carreau : game.s[0]; $('sop').textContent = game.train ? game.st.palet : game.s[1];
   $('score').firstElementChild.textContent = game.train ? 'Carreaux' : game.fmt > 1 ? 'Nous' : 'Vous'; $('oname').textContent = game.train ? 'Palets' : game.fmt > 1 ? 'Eux' : chief();
   [['lme', 0], ['lop', 1]].forEach(([id, t]) => { $(id).hidden = !!game.train; $(id).innerHTML = game.hand[t].map((n, k) => Array.from({ length: PER[game.fmt] }, (_, i) => `<u class="${i < n ? '' : 'off'}${game.fmt > 1 && !t && !k ? ' me' : ''}"></u>`).join('')).join(''); }); // cerclées de jaune : les vôtres
@@ -313,9 +313,10 @@ async function myThrow() {
   inHand(held, 0); held.position.y = 0; hand.visible = held.visible = mine; handT = 0; handGo = mine ? -1 : 9;
   $('foot').hidden = $('gauge').hidden = !mine; $('hint').hidden = opt.seen || !mine; $('fill').style.height = 0; keyAim = 0; tell();
   const g = ground(); $('keep').hidden = game.train || g.w !== 0 || game.left[1] > 0; $('keep').textContent = `Garder ${g.pts > 1 ? `les ${g.pts} points` : 'le point'}`; // plus de boule en face : on peut s'arrêter là
-  await until(() => phase === 'fly' || pass);
+  let led = false; await until(() => { if (phase === 'aim') led = holder() === 1; return phase === 'fly' || pass; });
   if (pass) { drag = null; charge = -1; near = false; phase = 'idle'; $('foot').hidden = $('gauge').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = true; return pass; }
-  await after(shot, 0, true);
+  const b = shot, k = b.mode === 'tir'; await after(b, 0, true);
+  game.mood = null; if (game.me !== null) game.luck[game.me] = k ? !!(b.hit && b.hit.kind !== 'touche' && b.hit.t.team === 1) : !b.dead && !jack.dead && (dist(b) < .35 || holder() === 0 && led);
 }
 function mates() { // pour chaque partenaire : pointer ou tirer, au choix, sans rapport avec le mode du joueur
   const el = $('mates'), on = (phase === 'aim' || phase === 'order') && !tossing && game.fmt > 1; el.hidden = !on; if (!on) return;
@@ -329,7 +330,7 @@ function mates() { // pour chaque partenaire : pointer ou tirer, au choix, sans 
   el.replaceChildren(...out);
 }
 function tell() {
-  if (phase !== 'aim' && phase !== 'order' || tossing) return;
+  giftUI(); if (phase !== 'aim' && phase !== 'order' || tossing) return;
   mates(); if (phase === 'order') { status('À quel partenaire de jouer ?'); return; }
   if (mode === 'tir') { status(target && target !== jack ? (target.team === 1 ? 'Visez la boule cuivrée' : 'Attention, boule de votre camp') + `, à ${(-target.p.z).toFixed(1).replace('.', ',')} m` : 'Aucune boule à tirer, visez le cochonnet'); return; }
   const h = holder(); status(h === null ? game.fmt > 1 ? 'À vous ou à un partenaire' : 'À vous de pointer' : h ? (game.train ? `Boule cuivrée à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`);
@@ -345,14 +346,14 @@ const gaugeAt = d => clamp((d - DMIN) / (DMAX - DMIN), 0, 1);
 
 function shoot(power, X) { // power 0..1 ; X : endroit visé par le doigt, en mètres à gauche (-) ou à droite (+), à la profondeur de la cible
   const t = aimAt(), from = held.getWorldPosition(V(0, 0, 0)); from.y = clamp(from.y, .75, 1.35); from.x = clamp(from.x, -.2, .2); from.z = clamp(from.z, -1.3, -.6);
-  const yaw = Math.atan2(X - from.x, from.z - t.p.z), Dt = Math.hypot(t.p.x - from.x, from.z - t.p.z), md = tossing ? 'point' : mode;
-  let D = lerp(DMIN, DMAX, power) + from.z; if (!tossing) D = Dt + (D - Dt) * (opt.aid ? md === 'tir' ? .5 : .7 : 1) * (clutch() ? .5 : 1); D = Math.max(1.6, D); // l'aide ne touche que la distance
-  const b = tossing ? jack = mk(-1, 0, 0, JR) : mk(0, 0, 0); if (!tossing) balls.push(b); shot = b; launch(b, from, yaw, D, md);
+  const yaw = Math.atan2(X - from.x, from.z - t.p.z), Dt = Math.hypot(t.p.x - from.x, from.z - t.p.z), md = tossing ? 'point' : mode, G = tossing ? null : gift;
+  let D = lerp(DMIN, DMAX, power) + from.z; if (!tossing) D = Dt + (D - Dt) * (opt.aid ? md === 'tir' ? .5 : .7 : 1) * (G ? G.f : 1); if (G && G.max) D = clamp(D, Dt - G.max, Dt + G.max); D = Math.max(1.6, D); // l'aide ne touche que la distance
+  const b = tossing ? jack = mk(-1, 0, 0, JR) : mk(0, 0, 0); if (!tossing) balls.push(b); shot = b; launch(b, from, yaw, D, md, G && G.hop ? G.hop < .24 ? 1.12 : .95 : undefined); b.lynx = !!(G && G.lynx);
   b.end = { x: clamp(from.x + Math.sin(yaw) * D, -2, 2), z: clamp(from.z - Math.cos(yaw) * D, -12.4, -2) };
   $('last').hidden = false; $('last').style.bottom = $('fill').style.height = power * 100 + '%';
   held.visible = false; handGo = 0; if (!tossing) { game.hand[0][0]--; count(); if (mode === 'tir') game.st.tir++; hudScore(); }
   $('foot').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = true; status(''); near = false; if (!opt.seen) { opt.seen = true; keep(); }
-  look('follow'); phase = 'fly';
+  look('follow'); phase = 'fly'; giftUI();
 }
 
 async function swing(team, i, md, text, forJack) { // un joueur de l'ordinateur entre dans le cercle et balance le bras ; renvoie le point de lâcher
@@ -371,7 +372,23 @@ function masked(t) { // écart avec la boule qui cache la cible, vue du cercle (
   return gap;
 }
 const tight = () => !game.train && Math.max(...game.s) >= Math.floor(game.to * .7) && Math.abs(game.s[0] - game.s[1]) <= 2; // fin de partie serrée : dès 9 points sur 13, ou 4 sur 7, avec 2 points d'écart au plus
-const clutch = () => game.me === ME && tight(); // le joueur incarne Quentin et son atout est actif
+let gift = null; // atout du personnage incarné, s'il joue sur le prochain lancer
+function myGift() { // mêmes conditions que edge() ; f : part de l'erreur de distance conservée. La direction reste toujours celle du doigt
+  const c = CHARS[game.me]; if (!c) return null;
+  const tir = mode === 'tir', left = game.hand[0][0], led = holder() === 1, real = !game.train, g = (f, t = `${c.atout} : plus précis`, o) => ({ f, t, ...o });
+  if (c.key === 'premiere' && real && left === PER[game.fmt] || c.key === 'derniere' && real && left === 1) return g(.5);
+  if (c.key === 'froid' && real && led) return g(.68);
+  if (c.key === 'fonceur' && real && tir && led) return g(.75);
+  if (c.key === 'confiance' && game.luck[game.me]) return g(.6);
+  if (c.key === 'remonte' && real && game.s[0] < game.s[1]) return g(.65);
+  if (c.key === 'serre' && tight()) return g(.5);
+  if (c.key === 'lynx' && tir) return g(1, 'Plein fer : carreaux plus faciles', { lynx: true });
+  if (c.key === 'regulier') return g(1, 'Régulier : jamais très loin', { max: .8 });
+  if (c.key === 'sautee' && tir && target && target !== jack) { const hop = masked(target); if (hop) return g(.5, 'À la sautée : par-dessus', { hop }); }
+  if (c.key === 'fantasque') { const k = `${game.mene}/${left}/${game.s}`; if (!game.mood || game.mood.k !== k) game.mood = { k, on: Math.random() < .5 }; return game.mood.on ? g(.45, 'Géniale : plus précise') : g(1.6, 'Distraite : moins précise'); }
+  return null;
+}
+const giftUI = () => { gift = phase === 'aim' && !tossing ? myGift() : null; $('serre').hidden = !gift; if (gift) $('serre').textContent = gift.t; };
 function edge(team, i, k, t) { // imprécision du lancer (1 = moyenne, plus petit = plus précis) et atout utilisé
   const id = castOf(team, i), c = CHARS[id], left = game.hand[team][i], led = holder() === 1 - team; let m = 1.9 - .15 * (k ? c.tir : c.point), on = 1;
   if (c.key === 'premiere' && left === PER[game.fmt] || c.key === 'derniere' && left === 1) on = .5;
@@ -530,7 +547,7 @@ $('dice').onclick = () => { opt.wi = draw(opt.fmt - 1, self()); opt.vs = draw(op
 $('clear').onclick = () => { opt.wi = []; opt.vs = []; cardsUI(); keep(); };
 $('dicevs').onclick = () => { opt.vs = draw(opt.fmt, [...self(), ...opt.wi]); cardsUI(); keep(); }; // mes coéquipiers ne changent pas
 const pick2 = (side, id) => {
-  if (side === 2) { opt.me = opt.me === id ? null : id; opt.wi = opt.wi.filter(x => x !== id); opt.vs = opt.vs.filter(x => x !== id); cardsUI(); keep(); return; } // incarner ce personnage
+  if (side === 2) { const old = opt.me, swap = l => l.map(x => x === id ? old : x).filter(x => x !== null); if (old === id) opt.me = null; else { opt.wi = swap(opt.wi); opt.vs = swap(opt.vs); opt.me = id; } cardsUI(); keep(); return; } // incarner ce personnage
   if (opt.me === id) opt.me = null; // side 0 : avec nous, 1 : contre nous ; quand c'est complet, le plus ancien laisse sa place
   const n = opt.fmt, mine = side ? 'vs' : 'wi', other = side ? 'wi' : 'vs', max = side ? n : n - 1; let a = opt[mine].slice(0, max);
   opt[other] = opt[other].slice(0, side ? n - 1 : n).filter(x => x !== id); a = a.includes(id) ? a.filter(x => x !== id) : [...a, id].slice(-max); opt[mine] = a; cardsUI(); keep();
@@ -540,10 +557,10 @@ function cardsUI() {
   const n = opt.fmt, wi = opt.wi = opt.wi.slice(0, Math.max(0, n - 1)), vs = opt.vs = opt.vs.slice(0, n);
   if (!cards) { // fiches construites une fois, les photos arrivent une par une
     cards = CHARS.map((c, id) => {
-      const el = document.createElement('article'); el.innerHTML = '<div class="ph"><img alt=""></div><div class="tx"><h3></h3><em></em><p class="bio"></p><div class="st"><span>Point</span><i><b></b></i><b></b><span>Tir</span><i><b></b></i><b></b></div></div><p class="at"><b></b> <span></span></p><div class="ch"><button></button><button></button></div>';
-      const q = x => el.querySelector(x), b = el.querySelectorAll('.st i b'), v = el.querySelectorAll('.st > b'); let u = el.querySelectorAll('.ch button');
+      const el = document.createElement('article'); el.innerHTML = '<div class="ph"><img alt=""></div><div class="tx"><h3></h3><em></em><p class="bio"></p><div class="st"><span>Point</span><i><b></b></i><b></b><span>Tir</span><i><b></b></i><b></b></div></div><p class="at"><b></b> <span></span></p><div class="ch"><button></button><button></button><button></button></div>';
+      const q = x => el.querySelector(x), b = el.querySelectorAll('.st i b'), v = el.querySelectorAll('.st > b'); const u = el.querySelectorAll('.ch button');
       q('h3').textContent = c.name; q('em').textContent = c.nick; q('.bio').textContent = c.bio; q('.at b').textContent = c.atout + '.'; q('.at span').textContent = c.does; q('.ph').style.background = c.bg; q('img').alt = 'Portrait de ' + c.name;
-      [c.point, c.tir].forEach((x, i) => { b[i].style.width = x * 10 + '%'; v[i].textContent = x; }); u[0].textContent = 'Avec moi'; u[1].textContent = 'Contre moi'; if (id === ME) { const m = document.createElement('button'); m.textContent = 'C’est moi'; el.querySelector('.ch').append(m); u = el.querySelectorAll('.ch button'); } u.forEach((x, side) => { x.id = `pick${id}-${side}`; x.onclick = () => { audio(); pick2(side, id); }; });
+      [c.point, c.tir].forEach((x, i) => { b[i].style.width = x * 10 + '%'; v[i].textContent = x; }); u[0].textContent = 'Avec moi'; u[1].textContent = 'Contre moi'; u[2].textContent = 'C’est moi'; u.forEach((x, side) => { x.id = `pick${id}-${side}`; x.onclick = () => { audio(); pick2(side, id); }; });
       return { el, u, img: q('img') };
     });
     const order = [ME, ...CHARS.keys()].slice(0, CHARS.length); $('list').replaceChildren(...order.map(i => cards[i].el)); let i = 0; const shoot1 = () => { if (i < order.length) { cards[order[i]].img.src = portrait(order[i]); i++; cardsHead(); setTimeout(shoot1, 0); } }; setTimeout(shoot1, 60);
