@@ -1,0 +1,625 @@
+// Règles, physique, geste et caméra.
+{
+const $ = id => document.getElementById(id);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), lerp = (a, b, t) => a + (b - a) * t;
+const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.2832 * Math.random());
+const G = 9.81, ROLL = 1.9, STEP = 1 / 240;            // gravité, freinage du gravier
+const KNOCK = { give: 1.15, max: 2.9, roll: 3.3 };     // cochonnet touché : élan transmis, vitesse maximale (m/s), freinage
+const ANGLE = { point: 50 * Math.PI / 180, tir: 7 * Math.PI / 180 }; // cloche / tendu
+const DMIN = 3, DMAX = 12;                             // portée du geste le plus doux / le plus fort
+const LEVELS = [{ pl: .95, pa: .05, tl: .55, ta: .026, tir: .25 }, { pl: .45, pa: .024, tl: .26, ta: .0125, tir: .55 }, { pl: .2, pa: .011, tl: .13, ta: .0062, tir: .85 }];
+const PER = { 1: 3, 2: 3, 3: 2 };                      // boules par joueur en tête-à-tête, doublette, triplette
+const crew = (n, p, t) => n === 1 ? 'm' : [0, 1, 2].slice(0, n).map(i => i === p ? 'p' : i === t ? 't' : 'm').join(''); // rôles de notre équipe, le joueur en premier
+
+let store = {}; try { store = JSON.parse(localStorage.getItem('petanque') || '{}'); } catch (e) {}
+const opt = Object.assign({ lvl: 1, to: 13, fmt: 1, pt: 1, ti: 0, wi: [3, 4], vs: [1, 0, 2], me: ME, ter: 0, own: 0, aid: 1, sens: 1, sound: true, seen: false }, store.opt);
+const keep = () => { try { localStorage.setItem('petanque', JSON.stringify({ opt, game: saved })); } catch (e) {} };
+let saved = store.game || null;
+
+// ---------- État ----------
+let run = 0, screen = 'home', phase = 'idle', mode = 'point', near = false;
+let game = null, jack = null, balls = [], shot = null, target = null, waiters = [], clock = 0, slow = 0, keyAim = 0, charge = -1, tossing = false, pass = null, fast = false, actor = null;
+
+// ---------- Rendu ----------
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true }); }
+catch (e) { $('load').firstChild.textContent = 'Ce jeu a besoin de la 3D (WebGL), qui est désactivée dans ce navigateur.'; throw e; }
+renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.02;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const JACK = { min: 6, max: 10, side: 1.5 }; // zone valable du cochonnet, en mètres
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, .05, 200);
+scene.add(camera);
+const MAT = [makeBoule(0), makeBoule(1)], worlds = [];
+let world = null;
+function setTerrain(i) { // 0 : le jardin, 1 : la place ; chaque décor est construit à sa première utilisation
+  FIELD.x = i ? 2 : 1.5; JACK.side = FIELD.x - .5; $('where').textContent = i ? 'sur la place du village' : 'dans le jardin'; if (world && worlds[i] === world) return;
+  if (world) world.g.visible = world.stand.visible = false; if (!worlds[i]) { const g = new THREE.Group(); worlds[i] = Object.assign((i ? buildScene : buildGarden)(g), { g, env: [] }); scene.add(g, worlds[i].stand); }
+  world = worlds[i]; world.g.visible = world.stand.visible = true; scene.fog = world.g.fog; if (typeof dust !== 'undefined') dust.forEach(d => d.material.color.set(i ? 0xffffff : 0xdcd8d4)); setSide(0);
+}
+const sideOf = () => game.train ? 0 : (game.mene - 1) % 2; // on change de sens à chaque mène
+function setSide(f) { // 1 : on joue depuis l'autre bout. Le décor fait demi-tour autour du milieu du terrain ; le jeu, lui, ne change pas de repère
+  world.side = f; world.g.rotation.y = f ? Math.PI : 0; world.g.position.z = f ? FIELD.near + FIELD.far : 0; if (world.front) { world.front.visible = !f; world.back.visible = !!f; }
+  if (!world.env[f]) { // reflets des boules, une fois par décor et par sens
+    const rt = new THREE.WebGLCubeRenderTarget(128, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), cc = new THREE.CubeCamera(.1, 150, rt); cc.position.set(0, .7, -6); scene.add(cc); cc.update(renderer, scene); scene.remove(cc); world.env[f] = rt.texture; }
+  MAT.forEach(m => { m.envMap = world.env[f]; m.needsUpdate = true; });
+}
+const jackMat = new THREE.MeshStandardMaterial({ color: C(0xff5a1f), roughness: .5, emissive: C(0xff3a00), emissiveIntensity: .25 });
+const sphere = new THREE.SphereGeometry(1, 40, 28);
+
+const hand = new THREE.Group(), grip = makeHand(), held = new THREE.Mesh(sphere, MAT[0]); held.scale.setScalar(BR); held.rotation.set(.5, .3, .4);
+hand.add(grip, held); camera.add(hand); hand.visible = false;
+const people = {}; // personnages 3D, fabriqués à la demande
+function person(id) {
+  if (people[id]) return people[id];
+  const p = makePerson({ ...CHARS[id].look, arm: false }), b = new THREE.Mesh(sphere, MAT[1]); b.scale.setScalar(BR); b.castShadow = true; b.position.set(.02, -.655, -.02); p.arm.add(b); p.ball = b; p.visible = false; scene.add(p); return people[id] = p;
+}
+function portrait(id) { // photo de la fiche : rendu à part, puis copié dans une image
+  const w = 360, h = 420, rt = new THREE.WebGLRenderTarget(w, h); rt.texture.encoding = THREE.sRGBEncoding;
+  const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(25, w / h, .1, 10), p = person(id), k = CHARS[id].look.tall || 1, key = new THREE.DirectionalLight(C(0xfff0d8), 1.05), rim = new THREE.DirectionalLight(C(0xbfe0ff), .5);
+  key.position.set(1.4, 2.6, -2.4); key.target.position.set(0, 1.5, 0); rim.position.set(-2, 2, 1.5); s.add(new THREE.HemisphereLight(0xffffff, C(0xd9b58a), .62), key, key.target, rim, p);
+  p.visible = true; p.position.set(0, 0, 0); p.arm.rotation.x = 0; cam.position.set(.32, 1.66 * k, -1.32); cam.lookAt(0, 1.555 * k, 0);
+  const px = new Uint8Array(w * h * 4), c = document.createElement('canvas'); c.width = w; c.height = h;
+  renderer.shadowMap.enabled = false; renderer.setRenderTarget(rt); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(s, cam); renderer.readRenderTargetPixels(rt, 0, 0, w, h, px); renderer.setRenderTarget(null); renderer.shadowMap.enabled = true; rt.dispose();
+  p.visible = false; scene.add(p);
+  const g = c.getContext('2d'), im = g.createImageData(w, h); for (let y = 0; y < h; y++) im.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); g.putImageData(im, 0, 0); return c.toDataURL();
+}
+
+// Poussière et impacts
+const soft = (c) => canvasTex(64, 64, g => { const q = g.createRadialGradient(32, 32, 2, 32, 32, 31); q.addColorStop(0, c + 'ff'); q.addColorStop(.5, c + '70'); q.addColorStop(1, c + '00'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); });
+const dustT = soft('#e6cfa4'), dust = Array.from({ length: 36 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustT, transparent: true, depthWrite: false, opacity: 0 })); s.life = 0; s.v = V(0, 0, 0); s.visible = false; scene.add(s); return s; });
+const dentT = soft('#7a5a36'), dents = Array.from({ length: 14 }, () => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: dentT, transparent: true, depthWrite: false, opacity: .55 })); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 2; scene.add(m); return m; });
+let di = 0, de = 0;
+function puff(x, z, power) {
+  for (let i = 0; i < Math.min(9, 2 + power * 1.6); i++) { const s = dust[di++ % dust.length], a = rnd(6.28); s.position.set(x, .03, z); s.v.set(Math.cos(a) * rnd(.1, .5), rnd(.2, .8), Math.sin(a) * rnd(.1, .5) - .2).multiplyScalar(.4 + power * .14); s.life = 1; s.size = .08 + power * .025; s.visible = true; }
+  if (power > 1.4) { const m = dents[de++ % dents.length]; m.position.set(x, .006 + de % 14 * .0002, z); m.scale.set(.1 + power * .012, .16 + power * .03, 1); m.visible = true; }
+}
+
+// ---------- Son ----------
+let ac = null, noise, rollG;
+function audio() {
+  if (ac || !opt.sound) return ac && ac.resume();
+  try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+  noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const loop = (type, f, q, g) => { const s = ac.createBufferSource(); s.buffer = noise; s.loop = true; const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; const v = ac.createGain(); v.gain.value = g; s.connect(b).connect(v).connect(ac.destination); s.start(); return v; };
+  rollG = loop('lowpass', 420, .6, 0);
+  const cig = loop('bandpass', 4700, 7, .007), lfo = ac.createOscillator(), lg = ac.createGain(); lfo.type = 'square'; lfo.frequency.value = 11; lg.gain.value = .006; lfo.connect(lg).connect(cig.gain); lfo.start();
+}
+const ear = z => 1 / (1 + Math.abs(z) * .1);
+// Cochonnet (bois) : [fréquence, volume, durée] de chaque résonance + un coup sourd + un claquement bref
+const WOOD = { tones: [[690, .5, .038], [1380, .26, .022]], body: [280, .3, .028], snap: [1700, .35, .008] };
+const pcm = t => new Int16Array(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer), REAL = pcm(CHOC); // le vrai choc, voir son.js
+let mine = null; try { const b = localStorage.getItem('petanque-son'); if (b) mine = pcm(b); } catch (e) {} // son du joueur, 44,1 kHz mono
+function trim(buf) { // isole le choc le plus fort de l'enregistrement et le ramène à une demi-seconde
+  const sr = buf.sampleRate, n = buf.length, x = new Float32Array(n); for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) x[i] += d[i]; }
+  let pk = 0, at = 0; for (let i = 0; i < n; i++) if (Math.abs(x[i]) > pk) { pk = Math.abs(x[i]); at = i; } if (pk < .001) return null;
+  let a = at; const w = Math.floor(sr * .002); for (let back = 0; back < 15 && a > w; back++) { let m = 0; for (let i = a - w; i < a; i++) m = Math.max(m, Math.abs(x[i])); if (m < pk * .08) break; a -= w; }
+  const len = Math.floor(44100 * .5), out = new Int16Array(len), k = sr / 44100; for (let i = 0; i < len; i++) { const q = a + i * k, j = Math.floor(q), v = j + 1 < n ? x[j] + (x[j + 1] - x[j]) * (q - j) : 0; out[i] = v / pk * 32000 * Math.min(1, i / 20) * (i > len * .4 ? ((len - i) / (len * .6)) ** 2 : 1); }
+  return out;
+}
+let steel = null, steelOf = null;
+function ringSteel(p, vol) { // choc fort : brillant ; choc doux : plus mat ; la hauteur varie un peu à chaque fois
+  const src = opt.own && mine || REAL; if (steelOf !== src) { steel = ac.createBuffer(1, src.length, 44100); steel.getChannelData(0).set(Float32Array.from(src, v => v / 32768)); steelOf = src; }
+  const s = ac.createBufferSource(), lp = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = steel; s.playbackRate.value = rnd(.95, 1.05); lp.type = 'lowpass'; lp.Q.value = .3; lp.frequency.value = 3800 + 9000 * clamp(p / 5, 0, 1); g.gain.value = vol; s.connect(lp).connect(g).connect(ac.destination); s.start();
+}
+function knock(ctx, out, buf, S, vol, t) {
+  const lp = ctx.createBiquadFilter(), g0 = ctx.createGain(), k = rnd(.95, 1.05); lp.type = 'lowpass'; lp.frequency.value = 4800; g0.gain.value = vol; lp.connect(g0).connect(out);
+  const env = (v, len) => { const g = ctx.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + .0012); g.gain.exponentialRampToValueAtTime(.0001, t + len * 2.2); g.connect(lp); return g; };
+  for (const [f, v, len] of S.tones) { const o = ctx.createOscillator(); o.frequency.setValueAtTime(f * k * 1.06, t); o.frequency.exponentialRampToValueAtTime(f * k, t + .015); o.connect(env(v, len)); o.start(t); o.stop(t + len * 2.4); }
+  { const [f, v, len] = S.body, o = ctx.createOscillator(); o.frequency.setValueAtTime(f * 1.6, t); o.frequency.exponentialRampToValueAtTime(f * .7, t + len); o.connect(env(v, len)); o.start(t); o.stop(t + len * 2.4); }
+  { const [f, v, len] = S.snap, n = ctx.createBufferSource(), b = ctx.createBiquadFilter(); n.buffer = buf; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = .8; n.connect(b).connect(env(v, len)); n.start(t, rnd(1)); n.stop(t + len * 2.4); }
+}
+function clack(p, z, wood) { if (!ac || !opt.sound || p < .12) return; const v = Math.pow(clamp(p / 7, .03, 1), .6) * ear(z); wood ? knock(ac, ac.destination, noise, WOOD, .5 * v, ac.currentTime) : ringSteel(p, .8 * v); }
+function hit(f, vol, len, z) { if (!ac || !opt.sound) return; const t = ac.currentTime, s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; b.type = 'lowpass'; b.frequency.value = f; g.gain.setValueAtTime(vol * ear(z), t); g.gain.exponentialRampToValueAtTime(.0001, t + len); s.connect(b).connect(g).connect(ac.destination); s.start(t, rnd(1)); s.stop(t + len); }
+
+// ---------- Physique ----------
+function mk(team, x, z, r = BR) {
+  const m = new THREE.Mesh(sphere, team < 0 ? jackMat : MAT[team]); m.scale.setScalar(r); m.castShadow = true; m.rotation.set(rnd(6), rnd(6), 0); scene.add(m);
+  return { team, r, m: team < 0 ? .07 : .7, p: V(x, r, z), v: V(0, 0, 0), air: false, on: false, dead: false, mesh: m, spin: 0 };
+}
+const drop = b => scene.remove(b.mesh);
+const all = () => jack ? [jack, ...balls] : balls;
+function move(b, dt, ideal) {
+  const { p, v } = b;
+  if (b.guide) { const k = 6.5, dx = b.guide.x - p.x, dz = b.guide.z - p.z; v.x = dx * k; v.z = dz * k; if (Math.hypot(dx, dz) < .004) { v.x = v.z = 0; if (!b.air) { b.guide = null; b.on = false; } } }
+  if (b.air) {
+    v.y -= G * dt; p.addScaledVector(v, dt);
+    if (p.y < b.r && v.y < 0) {
+      const imp = -v.y, sp = Math.hypot(v.x, v.z); p.y = b.r; v.y = imp * .27; b.land = b.land || { x: p.x, z: p.z };
+      if (!b.guide) { const f = imp > 1 ? (b.mode === 'tir' ? .7 : .58) : .92; v.x *= f; v.z *= f; }
+      if (v.y < .35) { v.y = 0; b.air = false; }
+      if (!ideal) { if (imp > 1 && sp > .5 && !b.guide) { const a = gauss() * .012, x = v.x; v.x = x * Math.cos(a) - v.z * Math.sin(a); v.z = x * Math.sin(a) + v.z * Math.cos(a); const s = 1 + gauss() * .015; v.x *= s; v.z *= s; } if (imp > .7) { puff(p.x, p.z, imp); hit(260, Math.min(.9, imp * .16), .13, p.z); } }
+    }
+  } else if (!b.guide) {
+    const s = Math.hypot(v.x, v.z), n = s - (b.knocked ? KNOCK.roll : ROLL) * dt;
+    if (n <= .01) { v.set(0, 0, 0); b.on = false; return; }
+    v.x *= n / s; v.z *= n / s; p.x += v.x * dt; p.z += v.z * dt;
+  } else { p.x += v.x * dt; p.z += v.z * dt; }
+}
+function solve(D, h, md, ang = ANGLE[md]) { // vitesse horizontale pour que la boule s'arrête (pointer) ou arrive (tirer) à D mètres
+  const t = Math.tan(ang);
+  if (md === 'tir') return Math.sqrt(G * D * D / (2 * (h - BR * 1.15 + D * t)));
+  let a = .5, b = 9;
+  for (let i = 0; i < 18; i++) { const v = (a + b) / 2, s = { p: V(0, h, 0), v: V(v, v * t, 0), r: BR, air: true, on: true, mode: md }; for (let k = 0; s.on && k < 3000; k++) move(s, STEP, true); s.p.x < D ? a = v : b = v; }
+  return (a + b) / 2;
+}
+function launch(b, from, yaw, D, md, ang = ANGLE[md]) { // yaw : 0 = droit devant, positif = à droite
+  const vx = solve(D, from.y, md, ang); b.p.copy(from); b.v.set(Math.sin(yaw) * vx, vx * Math.tan(ang), -Math.cos(yaw) * vx);
+  b.mode = md; b.air = b.on = true; b.land = b.hit = null; b.spin = -9; hit(900, .12, .12, 0);
+}
+function touch(a, b) {
+  const n = b.p.clone().sub(a.p), d = n.length(), R = a.r + b.r; if (d >= R || d < 1e-6) return; n.divideScalar(d);
+  const rel = a.v.clone().sub(b.v).dot(n);
+  const o = (R - d) / (a.m + b.m); a.p.addScaledVector(n, -o * b.m); b.p.addScaledVector(n, o * a.m); for (const q of [a, b]) if (q.p.y < q.r) q.p.y = q.r;
+  if (rel <= 0) return;
+  if (!(clock - (a.rang || -1) < .07 && clock - (b.rang || -1) < .07)) { clack(rel, a.p.z, a.team < 0 || b.team < 0); a.rang = b.rang = clock; } // un seul son par choc, pas un grésillement
+  for (const [s, t] of [[a, b], [b, a]]) if (s === shot && s.mode === 'tir' && t.team >= 0 && !s.hit && !t.on) {
+    const vh = Math.hypot(s.v.x, s.v.z), ux = s.v.x / vh, uz = s.v.z / vh, dx = t.p.x - s.p.x, dz = t.p.z - s.p.z;
+    const side = (ux * dz - uz * dx) / (2 * BR), off = Math.abs(side); // décalage latéral : 0 = plein fer, 1 = effleurée
+    const clean = !s.land || Math.hypot(s.land.x - t.p.x, s.land.z - t.p.z) < .3; // un rebond loin devant ne compte pas
+    s.hit = { t, x: t.p.x, z: t.p.z, kind: clean && off < (s.lynx ? .72 : .5) ? 'carreau' : clean && off < (s.lynx ? .97 : .85) ? 'palet' : 'touche' };
+    slow = .55; puff(t.p.x, t.p.z, 5);
+    if (s.hit.kind !== 'touche') {
+      // La boule frappée part, la tireuse prend sa place (carreau) ou s'arrête tout près (palet)
+      const a0 = side * .75, c = Math.cos(a0), q = Math.sin(a0), sp = vh * (s.hit.kind === 'carreau' ? .42 : .36);
+      t.v.set((ux * c - uz * q) * sp, .9, (uz * c + ux * q) * sp); t.air = t.on = true; t.spin = 6;
+      const go = s.hit.kind === 'carreau' ? rnd(0, .05) : rnd(.2, .55), l = -Math.sign(side || 1) * (s.hit.kind === 'carreau' ? 0 : rnd(.05, .3));
+      s.guide = { x: t.p.x + ux * go - uz * l, z: t.p.z + uz * go + ux * l };
+      s.v.set(0, .95, 0); s.air = s.on = true; s.spin = -16; return;
+    }
+  }
+  const jk = a.team < 0 ? a : b.team < 0 ? b : null, was = jk && Math.hypot(jk.v.x, jk.v.z);
+  const j = rel * (jk ? KNOCK.give : 1.82) / (1 / a.m + 1 / b.m);
+  a.v.addScaledVector(n, -j / a.m); b.v.addScaledVector(n, j / b.m);
+  for (const q of [a, b]) { q.on = true; if (q.guide && !(q.hit && (q.hit.t === a || q.hit.t === b))) q.guide = null; if (!q.air && q.v.y < 0) q.v.y *= -.2; if (q.v.y > .3) q.air = true; else if (!q.air) q.v.y = 0; }
+  if (jk) { // un effleurement le déplace à peine, un tir plein fer l'envoie à un mètre ou deux
+    const v = Math.hypot(jk.v.x, jk.v.z), lim = Math.max(was, KNOCK.max * Math.tanh(v / KNOCK.max)); jk.knocked = true;
+    if (v > lim) { jk.v.x *= lim / v; jk.v.z *= lim / v; } jk.v.y = Math.min(jk.v.y, .8);
+  }
+}
+const QX = new THREE.Quaternion(), AX = V(1, 0, 0);
+function physics(dt) {
+  const L = all();
+  for (const b of L) if (b.on && !b.dead) {
+    move(b, dt);
+    if (Math.abs(b.p.x) > FIELD.x - b.r + .03 || b.p.z < FIELD.far + b.r || b.p.z > FIELD.near && !b.air) { // sort du terrain
+      if (b.p.y < .2) hit(500, .5, .1, b.p.z); b.dead = true; b.fade = 1; b.guide = null;
+      if (Math.abs(b.p.x) > FIELD.x - b.r) b.v.x *= -.2; else b.v.z *= -.2;
+    }
+  } else if (b.dead && b.fade > 0) { b.fade -= dt * 1.3; b.v.y -= G * dt; b.p.addScaledVector(b.v, dt); if (b.p.y < b.r) { b.p.y = b.r; b.v.multiplyScalar(.98); b.v.y = 0; } b.mesh.scale.setScalar(b.r * clamp(b.fade * 3, 0, 1) || 1e-4); if (b.fade <= 0) { b.mesh.visible = false; b.on = b.air = false; } }
+  for (let i = 0; i < L.length; i++) for (let k = i + 1; k < L.length; k++) if ((L[i].on || L[k].on) && !L[i].dead && !L[k].dead) touch(L[i], L[k]);
+}
+function spinMesh(b, dt) {
+  const s = Math.hypot(b.v.x, b.v.z);
+  if (b.air || b.guide || Math.abs(b.spin) > .5 && !b.on) { QX.setFromAxisAngle(AX, -b.spin * dt); b.mesh.quaternion.premultiply(QX); b.spin *= Math.exp(-dt * (b.air ? .2 : 2.4)); }
+  else if (s > .01) { QX.setFromAxisAngle(V(b.v.z / s, 0, -b.v.x / s), s * dt / b.r); b.mesh.quaternion.premultiply(QX); b.spin = 0; }
+  b.mesh.position.copy(b.p);
+}
+const still = () => all().every(b => !b.on && !b.air && !(b.fade > 0));
+
+// ---------- Déroulement ----------
+const until = cond => new Promise(res => waiters.push({ cond, res }));
+const wait = s => { const t = clock + s; return until(() => clock >= t); };
+const dist = b => Math.hypot(b.p.x - jack.p.x, b.p.z - jack.p.z);
+const live = t => balls.filter(b => !b.dead && (t === undefined || b.team === t)).sort((a, b) => dist(a) - dist(b));
+const holder = () => { const l = live(); return l.length ? l[0].team : null; };
+const fmt = d => { const c = Math.max(0, Math.round((d - BR - JR) * 100)); return c < 100 ? c + '\u00a0cm' : (c / 100).toFixed(2).replace('.', ',') + '\u00a0m'; };
+const say = async (t, s = '', big) => { const e = $('say'); e.firstElementChild.textContent = t; e.lastElementChild.textContent = s; e.lastElementChild.hidden = !s; e.className = big ? 'on big' : 'on'; };
+const hush = () => { $('say').className = ''; };
+const status = t => { $('status').textContent = t; $('status').className = t.includes('\n') ? 'low' : ''; $('status').hidden = !t; };
+const castOf = (team, i) => game.cast[team][i], nameOf = (team, i) => CHARS[castOf(team, i)].name;
+const lineup = (n, wi, vs) => [[null, ...wi.slice(0, n - 1)], vs.slice(0, n)]; // [notre équipe (le joueur en premier), l'équipe adverse]
+const chief = () => nameOf(1, 0), them = () => game.fmt > 1 ? 'l’équipe ' + (/^[OAEIUÉ]/.test(chief()) ? 'd’' : 'de ') + chief() : chief();
+const has = t => game.fmt > 1 ? (t ? 'Ils ont' : 'Nous avons') : t ? chief() + ' a' : 'Vous avez';
+const deal = () => { const n = game.train ? 1 : PER[game.fmt]; game.hand = [0, 1].map(t => Array(game.fmt).fill(game.train && t ? 0 : n)); count(); };
+const roleOf = i => game.role[i] || 'm';
+const count = () => { game.left = game.hand.map(h => h.reduce((a, b) => a + b, 0)); };
+
+function clear() { run++; waiters = []; all().forEach(drop); balls = []; jack = shot = target = null; dents.forEach(d => d.visible = false); Object.values(people).forEach(r => r.visible = false); hand.visible = false; near = false; slow = 0; hush(); charge = -1; drag = null; tossing = fast = false; pass = null; $('mates').hidden = $('keep').hidden = true; phase = 'idle'; }
+function hudScore() {
+  $('serre').hidden = !clutch();
+  $('sme').textContent = game.train ? game.st.carreau : game.s[0]; $('sop').textContent = game.train ? game.st.palet : game.s[1];
+  $('score').firstElementChild.textContent = game.train ? 'Carreaux' : game.fmt > 1 ? 'Nous' : 'Vous'; $('oname').textContent = game.train ? 'Palets' : game.fmt > 1 ? 'Eux' : chief();
+  [['lme', 0], ['lop', 1]].forEach(([id, t]) => { $(id).hidden = !!game.train; $(id).innerHTML = game.hand[t].map((n, k) => Array.from({ length: PER[game.fmt] }, (_, i) => `<u class="${i < n ? '' : 'off'}${game.fmt > 1 && !t && !k ? ' me' : ''}"></u>`).join('')).join(''); }); // cerclées de jaune : les vôtres
+}
+const snapBall = b => ({ t: b.team, x: +b.p.x.toFixed(4), z: +b.p.z.toFixed(4), d: b.dead });
+function save() { // instantané entre deux lancers
+  if (!game || game.train) return;
+  saved = { ...game, s: [...game.s], left: [...game.left], hand: game.hand.map(h => [...h]), st: { ...game.st }, jack: jack && !jack.dead ? snapBall(jack) : null, balls: balls.map(snapBall) }; keep();
+}
+function show(name) {
+  if (name === 'home' && world && world.side) setSide(0); screen = name; $('cards').hidden = true; $('home').hidden = name !== 'home'; $('end').hidden = name !== 'end'; $('hud').hidden = name !== 'play'; if (name === 'home') { panel('main'); $('resume').hidden = !saved; $('play').className = saved ? 'alt' : 'go'; $('play').textContent = saved ? 'Nouvelle partie' : 'Jouer'; } }
+
+function start(train, from) {
+  clear(); setTerrain(opt.ter); show('play'); $('status').hidden = $('foot').hidden = $('gauge').hidden = $('hint').hidden = $('mark').hidden = true; $('last').hidden = true;
+  if (from) { opt.lvl = from.lvl; opt.to = from.to; opt.fmt = from.fmt || 1; game = { ...from, fmt: opt.fmt, role: from.role || crew(opt.fmt, 1, 0), cast: from.cast || lineup(opt.fmt, [3, 4], [0, 1, 2].map(k => (from.lvl + k) % 3)), luck: { ...from.luck }, s: [...from.s], hand: (from.hand || from.left.map(n => [n])).map(h => [...h]), st: { ...from.st } }; count(); delete game.jack; delete game.balls; if (from.jack) { const lim = x => clamp(x, .1 - FIELD.x, FIELD.x - .1); jack = mk(-1, lim(from.jack.x), from.jack.z, JR); balls = from.balls.map(q => { const b = mk(q.t, lim(q.x), q.z); if (q.d) { b.dead = true; b.fade = 0; b.mesh.visible = false; } spinMesh(b, 0); return b; }); spinMesh(jack, 0); } }
+  else game = { train, lvl: opt.lvl, to: opt.to, fmt: train ? 1 : opt.fmt, role: crew(train ? 1 : opt.fmt, opt.pt, opt.ti), cast: lineup(train ? 1 : opt.fmt, opt.wi, opt.vs), luck: {}, me: opt.me, s: [0, 0], first: 0, last: null, mene: 1, st: { carreau: 0, palet: 0, tir: 0 } };
+  if (!from) deal(); setSide(sideOf()); hudScore(); (train ? training() : match(!!from && !!jack)).catch(e => console.error(e));
+}
+
+async function throwJack(who) { // celui qui a gagné la mène précédente lance le cochonnet, et recommence s'il est mal placé
+  for (;;) {
+    if (jack) drop(jack); jack = null;
+    if (who === 0) await myJack(); else await theirJack();
+    const d = jack.dead ? 0 : Math.hypot(jack.p.x, jack.p.z), bad = jack.dead ? 'Hors du terrain' : d < JACK.min ? 'Trop court' : d > JACK.max ? 'Trop long' : Math.abs(jack.p.x) > JACK.side ? 'Trop près du bord' : '';
+    if (!bad) { say(`${d.toFixed(1).replace('.', ',')} m`, 'Cochonnet bien placé'); await wait(1.2); hush(); return; }
+    say(bad, who ? `${chief()} relance` : 'Relancez, entre 6 et 10 m'); await wait(1.6); hush();
+  }
+}
+function inHand(m, team) { m.material = team < 0 ? jackMat : MAT[team]; m.scale.setScalar(team < 0 ? JR : BR); }
+async function myJack() {
+  look('player'); await until(() => Math.abs(cam.p.z) < .4);
+  tossing = true; phase = 'aim'; inHand(held, -1); held.position.y = (JR - BR) * .9; hand.visible = held.visible = true; handT = 0; handGo = -1; keyAim = 0;
+  $('gauge').hidden = false; $('last').hidden = true; $('fill').style.height = 0; $('hint').hidden = opt.seen;
+  $('goal').className = 'zone'; $('goal').style.bottom = gaugeAt(JACK.min) * 100 + '%'; $('goal').style.height = (gaugeAt(JACK.max) - gaugeAt(JACK.min)) * 100 + '%'; $('goal').dataset.t = '6 à 10 m';
+  status('Lancez le cochonnet'); await until(() => phase === 'fly'); const t = clock; await until(() => still() && clock > t + .5);
+  tossing = false; phase = 'idle'; shot = null;
+}
+async function theirJack() {
+  const from = await swing(1, 0, 'point', `${chief()} lance le cochonnet`, true), x = rnd(-.7, .7) * JACK.side, d = rnd(6.6, 9);
+  jack = mk(-1, 0, 0, JR); shot = jack; jack.end = { x, z: -d }; launch(jack, from, Math.atan2(x - from.x, d + from.z), Math.hypot(x - from.x, d + from.z), 'point'); look('watch'); follow();
+  const t = clock; await until(() => still() && clock > t + 1); actor.visible = fast = false; shot = null; phase = 'idle';
+}
+function ground() { // qui marquerait, et combien, si la mène s'arrêtait maintenant
+  const w = jack && !jack.dead ? holder() : null; if (w === null) return { w: null, pts: 0 };
+  const o = live(1 - w)[0], lim = o ? dist(o) : 1e9; return { w, pts: live(w).filter(b => dist(b) < lim).length };
+}
+const sealed = () => { const { w, pts } = ground(); return w !== null && game.left[1 - w] === 0 && game.s[w] + pts >= game.to; }; // l'autre camp n'a plus de boule et le compte y est
+async function match(resumed) {
+  while (Math.max(...game.s) < game.to) {
+    if (!resumed) {
+      balls.forEach(drop); balls = []; if (jack) drop(jack); jack = null; dents.forEach(d => d.visible = false); deal(); game.last = null; hudScore(); $('foot').hidden = true;
+      const turn = sideOf() !== world.side; if (turn) { $('fade').className = 'on'; await wait(.4); setSide(sideOf()); }
+      status(`Mène ${game.mene}${turn ? ', on change de sens' : ''}`); look('feet'); $('fade').className = ''; if (turn || cam.p.z > .6) { const g = goal(); cam.p.copy(g.p); cam.l.copy(g.l); cam.f = g.f; } await wait(1.3);
+      await throwJack(game.first); look('player');
+    }
+    resumed = false;
+    while (game.left[0] + game.left[1] > 0 && !jack.dead && !sealed()) {
+      save();
+      const h = holder(); let who = h === null ? (game.last === null ? game.first : 1 - game.last) : game.left[1 - h] ? 1 - h : h;
+      if (!game.left[who]) who = 1 - who;
+      if (who === 0) { const ask = await myThrow(); if (ask && ask.keep) break; if (ask) await aiThrow(0, ask); } // lancer soi-même ou désigner un partenaire
+      else await aiThrow(1);
+      game.last = who;
+    }
+    let { w, pts } = ground(); const early = sealed() && game.left[0] + game.left[1] > 0;
+    if (jack.dead) { w = game.left[0] && !game.left[1] ? 0 : game.left[1] && !game.left[0] ? 1 : null; pts = w === null ? 0 : game.left[w]; }
+    status(''); if (!jack.dead) { near = true; await wait(.9); }
+    if (w !== null) { game.s[w] = Math.min(game.to, game.s[w] + pts); game.first = w; }
+    hudScore(); const p = pts + (pts > 1 ? ' points' : ' point');
+    say(!pts ? 'Mène nulle' : w ? `${p} pour ${game.fmt > 1 ? 'eux' : chief()}` : `+${p} !`, jack.dead ? 'Cochonnet hors du terrain' : early ? 'Le compte est bon, partie terminée' : `Mène ${game.mene} terminée`, !w && pts > 0);
+    game.mene++; deal(); const j = jack, bs = balls; jack = null; balls = []; save(); jack = j; balls = bs;
+    await wait(3.2); hush(); near = false;
+  }
+  saved = null; keep(); const won = game.s[0] > game.s[1], [a, b] = game.s, f = Math.min(a, b) === 0;
+  $('end').querySelector('h2').textContent = won ? (f ? (game.fmt > 1 ? 'Ils sont Fanny !' : `${chief()} est Fanny !`) : 'Partie gagnée !') : f ? 'Fanny !' : 'Partie perdue';
+  $('end').querySelector('p').textContent = `${a} à ${b} contre ${them()}. ` + (game.st.tir ? `Vos tirs : ${game.st.tir}, dont ${game.st.carreau} carreau${game.st.carreau > 1 ? 'x' : ''} et ${game.st.palet} palet${game.st.palet > 1 ? 's' : ''}.` : 'Aucun tir tenté dans cette partie.');
+  look('home'); show('end');
+}
+async function training() {
+  mode = 'tir';
+  for (;;) {
+    all().forEach(drop); balls = []; dents.forEach(d => d.visible = false);
+    jack = mk(-1, rnd(-1.1, 1.1), -rnd(6.2, 8.6), JR); const a = rnd(6.28), d = rnd(.25, .55);
+    balls = [mk(1, jack.p.x + Math.cos(a) * d, jack.p.z + Math.sin(a) * d)]; all().forEach(b => spinMesh(b, 0));
+    deal(); await myThrow();
+  }
+}
+
+const foe = () => live(1)[0], menace = () => { const f = foe(); return !!f && holder() === 1 && dist(f) < .5; }; // l'adversaire tient le point de près
+async function myThrow() {
+  look('player'); await until(() => cam.p.z < .4 && cam.p.z > -.4); // d'abord revenir dans le cercle
+  const mine = game.hand[0][0] > 0; pass = null; phase = mine ? 'aim' : 'order'; pick(); // sans boule en main, on désigne seulement un partenaire
+  const role = roleOf(0); setMode(!foe() ? 'point' : game.fmt > 1 ? menace() && role !== 'p' ? 'tir' : 'point' : mode); // jamais « tirer » par défaut sans boule adverse
+  inHand(held, 0); held.position.y = 0; hand.visible = held.visible = mine; handT = 0; handGo = mine ? -1 : 9;
+  $('foot').hidden = $('gauge').hidden = !mine; $('hint').hidden = opt.seen || !mine; $('fill').style.height = 0; keyAim = 0; tell();
+  const g = ground(); $('keep').hidden = game.train || g.w !== 0 || game.left[1] > 0; $('keep').textContent = `Garder ${g.pts > 1 ? `les ${g.pts} points` : 'le point'}`; // plus de boule en face : on peut s'arrêter là
+  await until(() => phase === 'fly' || pass);
+  if (pass) { drag = null; charge = -1; near = false; phase = 'idle'; $('foot').hidden = $('gauge').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = true; return pass; }
+  await after(shot, 0, true);
+}
+function mates() { // pour chaque partenaire : pointer ou tirer, au choix, sans rapport avec le mode du joueur
+  const el = $('mates'), on = (phase === 'aim' || phase === 'order') && !tossing && game.fmt > 1; el.hidden = !on; if (!on) return;
+  const need = menace() ? 't' : 'p', out = [];
+  game.hand[0].forEach((n, i) => { if (i && n) for (const md of ['point', 'tir']) {
+    const b = document.createElement('button'), s = document.createElement('small'), verb = md === 'tir' ? 'tire' : 'pointe';
+    b.textContent = nameOf(0, i); s.textContent = verb; b.append(s); b.id = `mate${i}${md}`; b.setAttribute('aria-label', `${nameOf(0, i)} ${verb}`);
+    b.disabled = md === 'tir' && !foe(); b.className = roleOf(i) === need && (md === 'tir') === (need === 't') ? 'sug' : ''; // conseil : le spécialiste de la situation
+    b.onclick = () => { audio(); if ((phase === 'aim' || phase === 'order') && !tossing) pass = { i, md, t: target && target.team === 1 ? target : null }; }; out.push(b);
+  } });
+  el.replaceChildren(...out);
+}
+function tell() {
+  if (phase !== 'aim' && phase !== 'order' || tossing) return;
+  mates(); if (phase === 'order') { status('À quel partenaire de jouer ?'); return; }
+  if (mode === 'tir') { status(target && target !== jack ? (target.team === 1 ? 'Visez la boule cuivrée' : 'Attention, boule de votre camp') + `, à ${(-target.p.z).toFixed(1).replace('.', ',')} m` : 'Aucune boule à tirer, visez le cochonnet'); return; }
+  const h = holder(); status(h === null ? game.fmt > 1 ? 'À vous ou à un partenaire' : 'À vous de pointer' : h ? (game.train ? `Boule cuivrée à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`);
+}
+function pick() { const l = jack ? live(1)[0] : null; target = l || jack; }
+function setMode(m) {
+  mode = m; $('point').setAttribute('aria-pressed', m === 'point'); $('tir').setAttribute('aria-pressed', m === 'tir');
+  if (jack) { const t = aimAt(); $('goal').className = ''; $('goal').style.height = ''; $('goal').style.bottom = gaugeAt(Math.hypot(t.p.x, t.p.z)) * 100 + '%'; $('goal').dataset.t = t === jack ? 'Cochonnet' : 'Cible'; }
+  tell();
+}
+const aimAt = () => !jack ? { p: V(0, 0, -8), r: JR } : mode === 'tir' && target ? target : jack; // repère de distance, jamais de direction
+const gaugeAt = d => clamp((d - DMIN) / (DMAX - DMIN), 0, 1);
+
+function shoot(power, X) { // power 0..1 ; X : endroit visé par le doigt, en mètres à gauche (-) ou à droite (+), à la profondeur de la cible
+  const t = aimAt(), from = held.getWorldPosition(V(0, 0, 0)); from.y = clamp(from.y, .75, 1.35); from.x = clamp(from.x, -.2, .2); from.z = clamp(from.z, -1.3, -.6);
+  const yaw = Math.atan2(X - from.x, from.z - t.p.z), Dt = Math.hypot(t.p.x - from.x, from.z - t.p.z), md = tossing ? 'point' : mode;
+  let D = lerp(DMIN, DMAX, power) + from.z; if (!tossing) D = Dt + (D - Dt) * (opt.aid ? md === 'tir' ? .5 : .7 : 1) * (clutch() ? .5 : 1); D = Math.max(1.6, D); // l'aide ne touche que la distance
+  const b = tossing ? jack = mk(-1, 0, 0, JR) : mk(0, 0, 0); if (!tossing) balls.push(b); shot = b; launch(b, from, yaw, D, md);
+  b.end = { x: clamp(from.x + Math.sin(yaw) * D, -2, 2), z: clamp(from.z - Math.cos(yaw) * D, -12.4, -2) };
+  $('last').hidden = false; $('last').style.bottom = $('fill').style.height = power * 100 + '%';
+  held.visible = false; handGo = 0; if (!tossing) { game.hand[0][0]--; count(); if (mode === 'tir') game.st.tir++; hudScore(); }
+  $('foot').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = true; status(''); near = false; if (!opt.seen) { opt.seen = true; keep(); }
+  look('follow'); phase = 'fly';
+}
+
+async function swing(team, i, md, text, forJack) { // un joueur de l'ordinateur entre dans le cercle et balance le bras ; renvoie le point de lâcher
+  phase = 'rival'; const who = actor = person(castOf(team, i)); hand.visible = false; $('foot').hidden = $('gauge').hidden = true; inHand(who.ball, forJack ? -1 : team);
+  status(text + (opt.quick ? '' : '\nTouchez pour accélérer')); look('rival'); who.visible = who.ball.visible = true; who.arm.rotation.x = 0;
+  const wall = world.front && world.side; // dans ce sens, le mur du jardin est à gauche : on arrive en le longeant
+  const t0 = clock; await until(() => { const k = clamp((clock - t0) / 1, 0, 1), e = 1 - (1 - k) ** 3; who.position.set(lerp(wall ? -1.15 : -1.9, -.12, e), Math.abs(Math.sin(k * 9.4)) * .02 * (1 - k), wall ? lerp(1.3, .05, e) : .05); return k >= 1; });
+  await wait(.35); const t1 = clock;
+  await until(() => { const s = clock - t1; who.arm.rotation.x = s < .7 ? -1.05 * Math.sin(s / .7 * 1.571) : lerp(-1.05, 1.5, clamp((s - .7) / (md === 'tir' ? .22 : .34), 0, 1)); return who.arm.rotation.x > .95; });
+  const from = who.ball.getWorldPosition(V(0, 0, 0)); who.ball.visible = false; status(''); return from;
+}
+function follow() { const t = clock, arm = actor.arm; until(() => { const s = clock - t; arm.rotation.x = s < .2 ? lerp(.95, 1.9, s / .2) : lerp(1.9, 0, clamp((s - .2) / .8, 0, 1)); return s > 1; }); }
+function masked(t) { // écart avec la boule qui cache la cible, vue du cercle (0 : rien devant)
+  const x0 = .09, dx = t.p.x - x0, dz = t.p.z, D = Math.hypot(dx, dz); let gap = 0;
+  for (const q of all()) if (q !== t && !q.dead) { const a = ((q.p.x - x0) * dx + q.p.z * dz) / D, side = Math.abs((q.p.x - x0) * dz - q.p.z * dx) / D; if (side < (t.r + q.r) * .95 && a > .5 && D - a > .05 && D - a < 1) gap = gap ? Math.min(gap, D - a) : D - a; }
+  return gap;
+}
+const tight = () => !game.train && Math.max(...game.s) >= Math.floor(game.to * .7) && Math.abs(game.s[0] - game.s[1]) <= 2; // fin de partie serrée : dès 9 points sur 13, ou 4 sur 7, avec 2 points d'écart au plus
+const clutch = () => game.me === ME && tight(); // le joueur incarne Quentin et son atout est actif
+function edge(team, i, k, t) { // imprécision du lancer (1 = moyenne, plus petit = plus précis) et atout utilisé
+  const id = castOf(team, i), c = CHARS[id], left = game.hand[team][i], led = holder() === 1 - team; let m = 1.9 - .15 * (k ? c.tir : c.point), on = 1;
+  if (c.key === 'premiere' && left === PER[game.fmt] || c.key === 'derniere' && left === 1) on = .5;
+  if (c.key === 'froid' && led) on = .68;
+  if (c.key === 'fonceur' && k && led) on = .75;
+  if (c.key === 'confiance' && game.luck[id]) on = .6;
+  if (c.key === 'remonte' && game.s[team] < game.s[1 - team]) on = .65;
+  if (c.key === 'serre' && tight()) on = .5;
+  const hop = c.key === 'sautee' && k ? masked(t) : 0; if (hop) on = .5;
+  if (c.key === 'fantasque') on = Math.random() < .5 ? .45 : 1.6;
+  const calm = c.key === 'regulier'; return { m: m * on, noise: () => calm ? clamp(gauss(), -1, 1) : gauss(), lynx: c.key === 'lynx' && !!k, hop, show: on < 1 || c.key === 'lynx' && k ? c.atout : on > 1 ? 'Distraite…' : '' };
+}
+async function aiThrow(team, ask) { // ask : consigne du joueur { i, md, t } ; sinon l'équipe choisit elle-même qui joue et comment
+  const L = LEVELS[game.lvl], who = i => CHARS[castOf(team, i)], foe = live(1 - team)[0], can = game.hand[team].map((n, i) => i).filter(i => game.hand[team][i] > 0);
+  let md = 'point', i;
+  if (ask) ({ md, i } = ask);
+  else { // le meilleur tireur disponible tire si l'adversaire tient le point de près ; sinon le meilleur pointeur joue
+    const val = i => who(i).tir + (who(i).key === 'sautee' && foe && masked(foe) ? 4 : 0), s = [...can].sort((a, b) => val(b) - val(a))[0], wild = who(s).key === 'fonceur';
+    if (foe && holder() === 1 - team && dist(foe) < (wild ? 1 : .42) && Math.random() < (wild ? .92 : Math.min(.95, L.tir * who(s).tir / 6.5))) { md = 'tir'; i = s; } else i = [...can].sort((a, b) => who(b).point - who(a).point)[0];
+  }
+  const k = md === 'tir' ? 1 : 0, t = k ? ask && ask.t && !ask.t.dead ? ask.t : foe || jack : jack, E = edge(team, i, k, t), held0 = holder();
+  const from = await swing(team, i, md, `${nameOf(team, i)} ${k ? 'tire' : 'pointe'}${E.show ? '\n' + E.show : ''}`);
+  const dx = t.p.x - from.x, dz = from.z - t.p.z, Dt = Math.hypot(dx, dz), b = mk(team, 0, 0); balls.push(b); shot = b; b.end = { x: t.p.x, z: t.p.z }; b.lynx = E.lynx;
+  launch(b, from, Math.atan2(dx, dz) + E.noise() * E.m * (k ? L.ta : L.pa), Math.max(2, Dt + E.m * E.noise() * (k ? L.tl : L.pl) + (E.hop ? .02 : k ? 0 : -.08)), md, E.hop ? (E.hop < .24 ? 1.12 : .95) : undefined); // à la sautée : en cloche, par-dessus la boule de devant
+  game.hand[team][i]--; count(); hudScore(); look('watch'); follow(); await after(b, team, false); actor.visible = fast = false;
+  game.luck[castOf(team, i)] = k ? !!(b.hit && b.hit.kind !== 'touche' && b.hit.t.team !== team) : !b.dead && !jack.dead && (dist(b) < .35 || holder() === team && held0 === 1 - team);
+}
+
+async function after(b, team, me) { // attendre l'arrêt puis commenter le lancer
+  const before = balls.length > 1 ? live().filter(q => q !== b)[0] : null, had = before ? before.team : null, t0 = clock; let told = false;
+  await until(() => {
+    if (!told && b.hit && b.hit.kind !== 'touche' && clock > t0 + .1) { told = true; if (b.hit.t.team !== team) { say(b.hit.kind === 'carreau' ? 'Carreau !' : 'Palet !', '', true); if (me) { game.st[b.hit.kind]++; hudScore(); } } }
+    return still() && clock > t0 + .5;
+  });
+  const h = b.hit;
+  if (!jack.dead) {
+    const now = holder(), d = b.dead ? 0 : dist(b);
+    const sub = game.train ? (b.dead ? 'Hors du terrain' : `À ${fmt(d)} du cochonnet`) : now === null ? '' : `${has(now)} le point, à ${fmt(dist(live()[0]))}`;
+    if (h && h.t.team === team) say(me ? 'Aïe, votre boule !' : team ? 'Oh, leur boule !' : 'Aïe, notre boule !', sub);
+    else if (h && h.kind !== 'touche') say(h.kind === 'carreau' ? 'Carreau !' : 'Palet !', h.kind === 'carreau' ? 'La boule prend la place, plein fer' : sub, true);
+    else if (h) say('Touché !', sub);
+    else if (b.mode === 'tir') say('Trou !', 'La boule n’a rien touché');
+    else if (b.dead) say('Hors du terrain', sub);
+    else if (d < BR + JR + .03) say('Biberon !', 'Collée au cochonnet', true);
+    else if (d < .3) say('Bien pointé !', sub);
+    else if (now === team && had !== null && had !== team) say('Point repris', sub);
+    else say(`À ${fmt(d)}`, game.train ? 'du cochonnet' : sub);
+  }
+  await wait(h ? 2.1 : 1.6); hush(); shot = null; phase = 'idle';
+}
+
+// ---------- Caméra ----------
+const cam = { p: V(0, 2.2, 3.4), l: V(0, 2.4, -12), f: 50, ty: 0 }; let view = 'home', vt = 0, baseF = 42;
+const look = v => { view = v; vt = clock; };
+function goal() {
+  const j = jack ? jack.p : V(0, 0, -7), t = shot && shot.end && !(shot.team >= 0 && jack) ? V(shot.end.x, 0, shot.end.z) : aimAt().p, s = shot && !shot.dead ? shot.p : null, eye = mode === 'tir' ? 1.66 : 1.5;
+  const c = shot && shot.team < 0 ? t : j, sx = .45 + (.45 - c.x) / (.05 - c.z) * 2.45, side = V(sx, 1.72, 2.5); // c : cochonnet, toujours au centre de l'image
+  if (near && jack) return { p: V(j.x, 1.55, j.z + 1.75), l: V(j.x, 0, j.z - .1), f: baseF + 4, ty: 0, r: 4 };
+  switch (view) {
+    case 'home': return { p: V(Math.sin(clock * .12) * .35, 1.62, 1.2), l: V(Math.sin(clock * .12) * .8, 1.9, -12), f: baseF + 12, ty: 0, r: 2 };
+    case 'feet': return { p: V(0, 1.6, .3), l: V(0, .1, -.75), f: baseF + 16, ty: 0, r: 4 };
+    case 'player': { // la tête est tournée vers le cochonnet ; elle ne dévie que si la boule à tirer sort de l'image
+      const d = Math.hypot(c.x, c.z), a0 = Math.atan2(c.x, -c.z), a = Math.atan2(t.x, -t.z) - a0, lim = Math.atan(Math.tan(baseF * Math.PI / 360) * camera.aspect) * .8, pan = a0 + Math.sign(a) * Math.max(0, Math.abs(a) - lim);
+      return { p: V(0, eye, .05), l: V(Math.sin(pan) * d, 0, -Math.cos(pan) * d), f: baseF, ty: -.04, r: 5 };
+    }
+    case 'rival': return { p: side, l: V(c.x, .15, c.z), f: baseF + 3, ty: 0, r: 3.2 };
+    case 'watch': case 'follow': { // la tête reste dans le cercle, le regard se resserre sur l'arrivée
+      const w = view === 'watch', tir = shot && shot.mode === 'tir', z = clamp((clock - vt) / (tir ? .5 : 1.25), 0, 1), e = z * z * (3 - 2 * z), n = shot && shot.end || t, l = V(c.x, tir ? 0 : .02, c.z), o = w ? side : V(0, eye, .05);
+      const at = q => [Math.atan2(q.x - o.x, o.z - q.z), Math.atan2(o.y, o.z - q.z)], [cx, cy] = at(c); let half = 0; // zoom assez large pour garder l'arrivée et la cible
+      for (const q of [n, t]) { const [qx, qy] = at(q); half = Math.max(half, Math.tan(Math.abs(qx - cx) + .04) / camera.aspect, Math.tan(Math.abs(qy - cy) + .06)); }
+      const wide = Math.atan(half) * 360 / Math.PI;
+      if (s && s.y > .5 && !tir) l.y = (s.y - .3) * .75 * (1 - e * .8);
+      return { p: o, l, f: lerp(baseF, clamp(wide, w ? 13 : 16, baseF), e), ty: 0, r: tir ? 9 : 6 };
+    }
+  }
+}
+let handX = 0, handT = 0, handGo = -1, drag = null, W = 1, H = 1;
+function resize() {
+  W = innerWidth; H = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(W, H, false);
+  baseF = W < H ? 41 : 37; camera.aspect = W / H; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+const toScreen = p => { const q = p.clone().project(camera); return { x: (q.x + 1) / 2 * W, y: (1 - q.y) / 2 * H, z: q.z }; };
+function placeHand(dt) {
+  const hf = Math.tan(baseF * Math.PI / 360), z = 1.12; let s = drag ? clamp((drag.y - drag.y0) / 170, -.6, 1) : charge >= 0 ? .8 : 0;
+  handT += (s - handT) * Math.min(1, dt * 16); let y = -hf * z * .64, dz = 0, rx = 0;
+  if (handGo >= 0) { handGo += dt * 3.2; y += Math.sin(Math.min(handGo, 1) * 3.14) * .13 - Math.max(0, handGo - .5) * .7; dz = -.12 * Math.min(1, handGo * 2); rx = -Math.min(1, handGo * 2) * .7; if (handGo > 1.6) hand.visible = false; }
+  handX += ((drag ? clamp((drag.x - drag.x0) / W * .5, -.09, .09) : 0) - handX) * Math.min(1, dt * 18);
+  hand.position.set(handX, y - handT * .1 + Math.sin(clock * 1.7) * .002, -z + handT * .2 + dz);
+  hand.rotation.set(.12 + rx + handT * .55, -.16, handT > 0 ? handT * .5 : 0);
+}
+
+// ---------- Geste ----------
+const cv = $('view');
+cv.addEventListener('pointerdown', e => {
+  audio(); if (near && (phase === 'aim' || phase === 'order')) { near = false; return; }
+  if (phase !== 'aim' && screen === 'play' && actor && actor.visible) { fast = true; if (!opt.quick) { opt.quick = true; keep(); } return; }
+  if (phase !== 'aim' || drag) return; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: e.timeStamp, h: [[e.clientX, e.clientY, e.timeStamp]] };
+});
+function flick() { // force : vitesse du doigt vers le haut (px/ms) ; direction : tout le trait, du point le plus bas au lâcher
+  const h = drag.h, n = h.length - 1, end = h[n][2]; let best = 0;
+  for (let i = n; i > 0 && end - h[i][2] < 130; i--) { let k = i; while (k > 0 && h[i][2] - h[k][2] < 90) k--; best = Math.max(best, (h[k][1] - h[i][1]) / Math.max(h[i][2] - h[k][2], 16)); }
+  let low = n; for (let i = n; i >= 0 && end - h[i][2] < 320; i--) if (h[i][1] >= h[low][1]) low = i;
+  return { up: best, dx: h[n][0] - h[low][0], dy: h[low][1] - h[n][1] };
+}
+const MID = [3, 2.1, 1.25]; // vitesse du doigt (px/ms) qui envoie à mi-jauge, selon la sensibilité faible, moyenne, forte
+const powerOf = v => clamp(.5 + Math.log(Math.max(v, .01) / MID[opt.sens]) / Math.log(16), 0, 1);
+cv.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  for (const q of e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e]) drag.h.push([q.clientX, q.clientY, q.timeStamp]);
+  drag.x = e.clientX; drag.y = e.clientY; const f = flick(); $('fill').style.height = powerOf(f.up) * 100 + '%';
+});
+const done = e => {
+  if (!drag || e.pointerId !== drag.id) return; drag.h.push([e.clientX, e.clientY, e.timeStamp]);
+  const f = flick(), d = drag, moved = Math.hypot(e.clientX - d.x0, e.clientY - d.y0); $('fill').style.height = 0;
+  if (e.type === 'pointercancel' || phase !== 'aim') { drag = null; return; }
+  if (moved < 12 && e.timeStamp - d.t0 < 350) { drag = null; return tap(e.clientX, e.clientY); }
+  if (f.up < .3 || f.dy < 30 || Math.abs(f.dx) > f.dy * 1.7) { drag = null; status('Glissez franchement vers le haut'); return; }
+  // On prolonge le trait depuis la boule jusqu'à la profondeur de la cible : la boule part là où le doigt pointe
+  const t = aimAt().p, ty = toScreen(V(t.x, 0, t.z)).y, bx = W / 2, by = toScreen(V(0, 1.1, -1.05)).y, px = bx + f.dx / f.dy * Math.max(120, Math.min(by, H * .85) - ty);
+  const ray = V(px / W * 2 - 1, 1 - ty / H * 2, .5).unproject(camera).sub(camera.position), X = camera.position.x + ray.x / ray.z * (t.z - camera.position.z);
+  drag = null; shoot(powerOf(f.up), X);
+};
+cv.addEventListener('pointerup', done); cv.addEventListener('pointercancel', done);
+function tap(x, y) { // toucher une boule pour la choisir comme cible
+  if (tossing) return;
+  let b = null, m = 46; for (const q of live()) { const s = toScreen(q.p), d = Math.hypot(s.x - x, s.y - y); if (d < m) { m = d; b = q; } }
+  if (b) { target = b; setMode('tir'); }
+}
+addEventListener('keydown', e => {
+  if (phase !== 'aim' || screen !== 'play') return; const k = e.key.toLowerCase();
+  if (k === 'p' && !tossing) setMode('point'); else if (k === 't' && !tossing) setMode('tir'); else if (k === 'arrowleft') keyAim -= .04; else if (k === 'arrowright') keyAim += .04;
+  else if (k === ' ' && !e.repeat && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); audio(); charge = 0; }
+});
+addEventListener('keyup', e => { if (e.key === ' ' && charge >= 0 && phase === 'aim') { const p = 1 - Math.abs(1 - charge % 2); charge = -1; shoot(p, keyAim + gauss() * .03); } });
+
+// ---------- Commandes ----------
+for (const m of ['point', 'tir']) $(m).onclick = () => { audio(); if (phase === 'aim') { if (m === 'tir' && !(target && target.team === 1 && !target.dead)) pick(); near = false; setMode(m); } $(m).blur(); };
+$('keep').onclick = () => { audio(); if ((phase === 'aim' || phase === 'order') && !tossing) pass = { keep: true }; };
+$('map').onclick = () => { near = !near; $('map').blur(); };
+$('menu').onclick = () => { clear(); look('home'); show('home'); };
+const sndUI = () => { $('sndw').style.display = opt.sound ? '' : 'none'; $('snd').setAttribute('aria-pressed', opt.sound); };
+$('snd').onclick = () => { opt.sound = !opt.sound; if (ac) opt.sound ? ac.resume() : ac.suspend(); else audio(); sndUI(); keep(); }; sndUI();
+const seg = (id, key) => { const bs = [...$(id).children], ui = () => bs.forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === opt[key])); bs.forEach(b => b.onclick = () => { opt[key] = +b.dataset.v; ui(); keep(); }); ui(); return ui; };
+const uis = [seg('fmt', 'fmt'), seg('lvl', 'lvl'), seg('to', 'to'), seg('aid', 'aid'), seg('sens', 'sens'), seg('ring', 'own'), seg('ter', 'ter')];
+const panel = id => { for (const k of ['main', 'crew', 'prefs']) $(k).hidden = k !== id; $('cards').hidden = id !== 'cards'; };
+$('play').onclick = () => { audio(); panel('cards'); cardsUI(); };
+$('prefb').onclick = () => { audio(); panel('prefs'); };
+$('again').onclick = $('begin').onclick = () => { audio(); start(false); };
+$('back').onclick = () => panel('cards'); $('back2').onclick = $('back3').onclick = () => panel('main');
+$('next').onclick = () => { audio(); if (opt.fmt === 1) start(false); else { panel('crew'); crewUI(); } };
+const draw = (n, not = []) => { const l = CHARS.map((_, i) => i).filter(i => !not.includes(i)); for (let i = l.length - 1; i > 0; i--) { const k = Math.random() * (i + 1) | 0; [l[i], l[k]] = [l[k], l[i]]; } return l.slice(0, n); };
+const self = () => opt.me === null ? [] : [opt.me];
+$('dice').onclick = () => { opt.wi = draw(opt.fmt - 1, self()); opt.vs = draw(opt.fmt, [...self(), ...opt.wi]); cardsUI(); keep(); };
+$('clear').onclick = () => { opt.wi = []; opt.vs = []; cardsUI(); keep(); };
+$('dicevs').onclick = () => { opt.vs = draw(opt.fmt, [...self(), ...opt.wi]); cardsUI(); keep(); }; // mes coéquipiers ne changent pas
+const pick2 = (side, id) => {
+  if (side === 2) { opt.me = opt.me === id ? null : id; opt.wi = opt.wi.filter(x => x !== id); opt.vs = opt.vs.filter(x => x !== id); cardsUI(); keep(); return; } // incarner ce personnage
+  if (opt.me === id) opt.me = null; // side 0 : avec nous, 1 : contre nous ; quand c'est complet, le plus ancien laisse sa place
+  const n = opt.fmt, mine = side ? 'vs' : 'wi', other = side ? 'wi' : 'vs', max = side ? n : n - 1; let a = opt[mine].slice(0, max);
+  opt[other] = opt[other].slice(0, side ? n - 1 : n).filter(x => x !== id); a = a.includes(id) ? a.filter(x => x !== id) : [...a, id].slice(-max); opt[mine] = a; cardsUI(); keep();
+};
+let cards = null;
+function cardsUI() {
+  const n = opt.fmt, wi = opt.wi = opt.wi.slice(0, Math.max(0, n - 1)), vs = opt.vs = opt.vs.slice(0, n);
+  if (!cards) { // fiches construites une fois, les photos arrivent une par une
+    cards = CHARS.map((c, id) => {
+      const el = document.createElement('article'); el.innerHTML = '<div class="ph"><img alt=""></div><div class="tx"><h3></h3><em></em><p class="bio"></p><div class="st"><span>Point</span><i><b></b></i><b></b><span>Tir</span><i><b></b></i><b></b></div></div><p class="at"><b></b> <span></span></p><div class="ch"><button></button><button></button></div>';
+      const q = x => el.querySelector(x), b = el.querySelectorAll('.st i b'), v = el.querySelectorAll('.st > b'); let u = el.querySelectorAll('.ch button');
+      q('h3').textContent = c.name; q('em').textContent = c.nick; q('.bio').textContent = c.bio; q('.at b').textContent = c.atout + '.'; q('.at span').textContent = c.does; q('.ph').style.background = c.bg; q('img').alt = 'Portrait de ' + c.name;
+      [c.point, c.tir].forEach((x, i) => { b[i].style.width = x * 10 + '%'; v[i].textContent = x; }); u[0].textContent = 'Avec moi'; u[1].textContent = 'Contre moi'; if (id === ME) { const m = document.createElement('button'); m.textContent = 'C’est moi'; el.querySelector('.ch').append(m); u = el.querySelectorAll('.ch button'); } u.forEach((x, side) => { x.id = `pick${id}-${side}`; x.onclick = () => { audio(); pick2(side, id); }; });
+      return { el, u, img: q('img') };
+    });
+    const order = [ME, ...CHARS.keys()].slice(0, CHARS.length); $('list').replaceChildren(...order.map(i => cards[i].el)); let i = 0; const shoot1 = () => { if (i < order.length) { cards[order[i]].img.src = portrait(order[i]); i++; cardsHead(); setTimeout(shoot1, 0); } }; setTimeout(shoot1, 60);
+  }
+  cards.forEach(({ el, u }, id) => { u[0].hidden = n === 1; const s = wi.includes(id) ? 0 : vs.includes(id) ? 1 : opt.me === id ? 2 : -1; el.className = ['', 'avec', 'contre', 'moi'][s + 1]; u.forEach((b, k) => b.setAttribute('aria-pressed', s === k)); });
+  cardsHead(); const a = n - 1 - wi.length, b = n - vs.length, need = a + b;
+  $('clear').disabled = !wi.length && !vs.length; $('next').disabled = !!need; $('next').textContent = need ? `Encore ${need} à choisir` : 'Continuer'; if (!need && n === 1) $('next').textContent = 'Commencer';
+}
+function cardsHead() { // les deux équipes, en haut de l'écran
+  const slot = (id, me) => { const d = document.createElement('div'), t = document.createElement('small'); d.className = 'slot'; if (me && id === null) { t.textContent = 'Vous'; d.classList.add('me'); } else if (id === undefined) t.textContent = '?'; else { const c = CHARS[id], im = document.createElement('img'); im.alt = ''; if (cards[id].img.src) im.src = cards[id].img.src; else im.hidden = true; d.style.background = c.bg; d.append(im); t.textContent = me ? 'Vous' : c.name; } const w = document.createElement('div'); w.append(d, t); return w; };
+  $('us').replaceChildren(slot(opt.me, true), ...Array.from({ length: opt.fmt - 1 }, (_, i) => slot(opt.wi[i]))); $('themt').replaceChildren(...Array.from({ length: opt.fmt }, (_, i) => slot(opt.vs[i])));
+}
+function crewUI() { // désigner le pointeur et le tireur ; choisir quelqu'un qui a déjà l'autre rôle échange les deux
+  const n = opt.fmt, names = ['Vous', ...opt.wi.map(id => CHARS[id].name)]; if (n === 2) { if (opt.pt > 1) opt.pt = opt.ti === 1 ? 0 : 1; opt.ti = 1 - opt.pt; }
+  for (const [id, key, other] of [['pt', 'pt', 'ti'], ['ti', 'ti', 'pt']]) $(id).replaceChildren(...names.map((name, i) => {
+    const b = document.createElement('button'); b.textContent = name; b.setAttribute('aria-pressed', opt[key] === i);
+    b.onclick = () => { if (opt[other] === i) opt[other] = opt[key]; opt[key] = i; if (n === 2) opt[other] = 1 - i; crewUI(); keep(); }; return b; }));
+  const m = [0, 1, 2].find(i => i !== opt.pt && i !== opt.ti); $('mid').textContent = n === 3 ? `${m ? names[m] + ' est' : 'Vous êtes'} au milieu : un peu des deux.` : 'Chacun reste libre de pointer ou de tirer pendant la partie.';
+}
+[...$('ter').children].forEach(b => b.addEventListener('click', () => setTerrain(opt.ter)));
+const tryRing = () => { opt.sound = true; sndUI(); audio(); if (ac) { ringSteel(6, .75); setTimeout(() => ringSteel(1.2, .35), 420); } }; // un choc fort puis un doux
+const ownUI = () => { $('sonb').textContent = mine ? 'Changer mon son' : 'Importer mon propre son'; $('own').hidden = !mine; };
+[...$('ring').children].forEach(b => b.addEventListener('click', tryRing)); ownUI(); if (!mine) opt.own = 0;
+$('sonb').onclick = () => { audio(); $('son').click(); };
+$('son').onchange = async () => {
+  const f = $('son').files[0], msg = t => { $('sonmsg').textContent = t; $('sonmsg').hidden = false; }; $('son').value = ''; if (!f) return; msg('Lecture du son…');
+  try {
+    const cx = ac || new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 44100, 44100), raw = await f.arrayBuffer(), y = trim(await new Promise((ok, no) => { const q = cx.decodeAudioData(raw, ok, no); if (q && q.then) q.then(ok, no); }));
+    if (!y) return msg('Ce fichier est silencieux.');
+    mine = y; opt.own = 1; let bin = ''; new Uint8Array(y.buffer).forEach(v => bin += String.fromCharCode(v)); let kept = true; try { localStorage.setItem('petanque-son', btoa(bin)); } catch (e) { kept = false; }
+    ownUI(); uis.forEach(q => q()); keep(); msg(kept ? 'Votre son est en place sur cet appareil.' : 'Votre son est en place jusqu’à la fermeture de la page.'); tryRing();
+  } catch (e) { msg('Ce fichier n’a pas pu être lu. Essayez un MP3 ou un WAV.'); }
+};
+$('train').onclick = () => { audio(); start(true); };
+$('resume').onclick = () => { audio(); start(false, saved); uis.forEach(f => f()); };
+$('quit').onclick = () => { clear(); look('home'); show('home'); };
+
+// ---------- Vue de dessus ----------
+const mc = $('map').querySelector('canvas'), mg = mc.getContext('2d');
+function minimap() {
+  $('map').hidden = !jack || jack.dead; if (!jack) return; $('mapt').textContent = near ? 'Revenir' : 'Aller voir';
+  const R = 104, far = live().slice(0, 4).reduce((m, b) => Math.max(m, dist(b)), .7), sc = 92 / clamp(far + .15, .9, 2);
+  mg.fillStyle = '#dcc194'; mg.fillRect(0, 0, 208, 208); mg.strokeStyle = '#a98656'; mg.lineWidth = 2;
+  for (const r of [.5, 1, 1.5]) { mg.beginPath(); mg.arc(R, R, r * sc, 0, 7); mg.stroke(); }
+  const dot = (p, r, c, s) => { mg.beginPath(); mg.arc(R + (p.x - jack.p.x) * sc, R + (p.z - jack.p.z) * sc, r, 0, 7); mg.fillStyle = c; mg.fill(); mg.lineWidth = 3; mg.strokeStyle = s; mg.stroke(); };
+  for (const b of balls) if (!b.dead && b.p.z < -2) dot(b.p, Math.max(9, BR * sc), b.team ? '#c9713f' : '#eef3f8', b.team ? '#5b2a12' : '#174f9c');
+  dot(jack.p, 6, '#ff4a12', '#7a1d00');
+}
+
+// ---------- Boucle ----------
+let prev = performance.now(), acc = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const real = Math.min((now - prev) / 1000, .05); prev = now; if (slow > 0) slow -= real; const dt = real * (slow > 0 ? .22 : 1) * (fast ? 2.8 : 1); clock += dt;
+  acc += dt; while (acc >= STEP) { physics(STEP); acc -= STEP; }
+  let roll = 0; for (const b of all()) { spinMesh(b, dt); if (b.on && !b.air && !b.dead) roll = Math.max(roll, Math.hypot(b.v.x, b.v.z) * ear(b.p.z)); }
+  if (ac) rollG.gain.setTargetAtTime(opt.sound ? Math.min(.22, roll * .1) : 0, ac.currentTime, .05);
+  for (const s of dust) if (s.life > 0) { s.life -= dt * 1.5; s.v.multiplyScalar(1 - dt * 2.5); s.position.addScaledVector(s.v, dt); s.scale.setScalar(s.size * (2.4 - s.life * 1.4)); s.material.opacity = Math.max(0, s.life) * .5; s.visible = s.life > 0; }
+  const W0 = waiters; waiters = []; const r0 = run, keepW = W0.filter(w => { if (w.cond()) { w.res(); return false; } return true; }); if (r0 === run) waiters = keepW.concat(waiters);
+  const g = goal(), a = 1 - Math.exp(-real * g.r * (fast ? 2 : 1)); cam.p.lerp(g.p, a); cam.l.lerp(g.l, a); cam.f += (g.f - cam.f) * a; cam.ty += (g.ty - cam.ty) * a;
+  camera.position.copy(cam.p); camera.fov = cam.f; camera.updateProjectionMatrix(); camera.lookAt(cam.l); camera.rotateX(Math.atan(-cam.ty * Math.tan(cam.f * Math.PI / 360)));
+  const wasNear = cam.p.z < -.6; if (phase === 'aim' || handGo >= 0) hand.visible = !wasNear && handGo < 1.6; else if (phase !== 'fly') hand.visible = false;
+  if (charge >= 0) { charge += real * .75; $('fill').style.height = (1 - Math.abs(1 - charge % 2)) * 100 + '%'; }
+  placeHand(real); world.feet.visible = cam.p.z < 2 && phase !== 'rival' && view !== 'watch' && view !== 'home';
+  camera.updateMatrixWorld();
+  if (screen === 'play') {
+    minimap(); const t = (phase === 'aim' || phase === 'order') && jack ? aimAt() : null; $('mark').hidden = !t; $('kaim').hidden = phase !== 'aim' || !keyAim || near;
+    if (!$('kaim').hidden) { const s = toScreen(V(keyAim, 0, aimAt().p.z)); $('kaim').style.transform = `translate(${s.x}px,${s.y}px)`; }
+    if (t) { const s = toScreen(V(t.p.x, t.r * 2, t.p.z)); $('mark').style.transform = `translate(${s.x}px,${s.y + Math.sin(clock * 4) * 2}px)`; }
+  }
+  renderer.render(scene, camera);
+}
+
+// Reprise après une mise à jour de la page, ou menu
+const boot = d => { setTerrain(opt.ter); if (d && d.game && d.playing) { saved = d.game; start(false, saved); } else { show('home'); } uis.forEach(f => f()); $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 500); requestAnimationFrame(frame); };
+const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ game: saved, playing: screen === 'play' && !!game && !game.train }));
+if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+window.petanque = { get s() { return { phase, screen, game, view, mode, balls: balls.map(b => ({ ...snapBall(b), y: b.p.y, hit: b.hit && b.hit.kind })), jack: jack && snapBall(jack), shot: shot && { p: shot.p.toArray(), mode: shot.mode } }; }, shoot, setMode, start };
+}

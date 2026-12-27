@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Pétanque</title>
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pétanque">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#174f9c">
+<style>
+@font-face{font-family:"Bowlby One";font-weight:400;font-display:swap;src:url(bowlby-one-400.woff2)}
+@font-face{font-family:"Figtree";font-weight:500;font-display:swap;src:url(figtree-500.woff2)}
+@font-face{font-family:"Figtree";font-weight:700;font-display:swap;src:url(figtree-700.woff2)}
+@font-face{font-family:"Figtree";font-weight:800;font-display:swap;src:url(figtree-800.woff2)}
+:root{color-scheme:light;--blue:#174f9c;--deep:#0d3470;--green:#1c6b4a;--sun:#ffc928;--red:#d8432b;--ink:#12233f;--paper:#fffdf6}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:#8cc3e6;color:var(--ink);font:500 16px/1.45 Figtree,system-ui,sans-serif;user-select:none;-webkit-user-select:none;position:fixed;inset:0}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#view:active{cursor:grabbing}
+button{font:700 16px/1.1 Figtree,system-ui,sans-serif;color:inherit;border:0;cursor:pointer;min-height:44px;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+[hidden]{display:none!important}
+.sign{background:linear-gradient(#1d5cb2,var(--blue));color:#fff;border-radius:9px;border:3px solid var(--green);box-shadow:inset 0 0 0 2px #fff,inset 0 2px 10px #ffffff40,0 6px 16px #0d1c3059}
+#fade{position:absolute;inset:0;background:#10233c;opacity:0;pointer-events:none;transition:opacity .35s}
+#fade.on{opacity:1}
+#hud{position:absolute;inset:0;pointer-events:none}
+#hud button{pointer-events:auto}
+#top{position:absolute;left:12px;right:12px;top:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+#score{position:relative;padding:9px 16px 10px;display:grid;grid-template-columns:auto auto auto;column-gap:12px;align-items:center;text-align:center}
+#serre{position:absolute;left:0;top:calc(100% + 8px);background:var(--sun);color:var(--ink);font:700 14px/1 Figtree,sans-serif;padding:7px 11px;border-radius:8px;white-space:nowrap}
+#score b{font:400 28px/1 "Bowlby One",Figtree,sans-serif;font-variant-numeric:tabular-nums}
+#score span{font-size:14px;font-weight:700}
+#score i{grid-row:span 3;width:2px;height:52px;background:#ffffff80}
+.left{display:flex;gap:4px;justify-content:center;height:12px;margin-top:3px}
+.left u{width:11px;height:11px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#aab6c6 55%,#5c6a7d)}
+.left:has(u:nth-child(4)){gap:3px}.left:has(u:nth-child(4)) u{width:9px;height:9px}
+.left u.me{outline:2px solid var(--sun);outline-offset:0}
+.left.o u{background:radial-gradient(circle at 35% 30%,#ffd9bd,#c9713f 55%,#6d3015)}
+.left u.off{background:none;box-shadow:inset 0 0 0 1.5px #ffffff70}
+#tools{display:flex;gap:8px}
+.ico{width:46px;height:46px;border-radius:50%;background:var(--paper);display:grid;place-items:center;box-shadow:0 4px 12px #0d1c3047;padding:0}
+.ico svg{width:23px;height:23px}
+#map{position:absolute;right:12px;top:68px;width:104px;background:none;padding:0;color:#fff;text-shadow:0 1px 4px #0009;font-size:14px}
+#map canvas{display:block;width:104px;height:104px;border-radius:50%;box-shadow:0 0 0 3px var(--paper),0 6px 14px #0d1c3059;margin-bottom:8px}
+#say{position:absolute;left:0;right:0;top:max(27%,206px);text-align:center;padding:0 16px;opacity:0;transform:scale(.6);transition:opacity .18s,transform .28s cubic-bezier(.2,1.8,.4,1)}
+#say.on{opacity:1;transform:none}
+#say b{display:block;font:400 clamp(38px,11vw,76px)/1 "Bowlby One",Figtree,sans-serif;color:#fff;text-shadow:0 3px 0 var(--deep),0 6px 22px #0d1c3099}
+#say.big b{color:var(--sun);font-size:clamp(50px,15vw,112px)}
+#say span{display:inline-block;margin-top:12px;padding:6px 14px;border-radius:20px;background:var(--paper);font-weight:700}
+#foot{position:absolute;left:12px;right:12px;bottom:max(14px,env(safe-area-inset-bottom,0px));display:flex;justify-content:space-between;align-items:flex-end;max-width:760px;margin:auto}
+.mode{width:104px;padding:10px 6px 12px;background:var(--paper);border-radius:14px;box-shadow:0 5px 14px #0d1c304d;text-align:center;transition:transform .15s}
+.mode svg{display:block;width:76px;height:36px;margin:0 auto 6px}
+.mode small{display:block;font-size:13px;font-weight:500;margin-top:3px}
+.mode[aria-pressed=true]{background:var(--sun);transform:translateY(-5px)}
+#keep{position:absolute;left:12px;top:112px;background:var(--sun);border:2px solid #fff;border-radius:12px;padding:0 16px;box-shadow:0 5px 14px #0d1c304d}
+#mates{position:absolute;right:12px;bottom:138px;width:126px;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#mates button{background:linear-gradient(#1d5cb2,var(--blue));color:#fff;border:2px solid #fff;border-radius:12px;padding:4px 0;font-size:13px;letter-spacing:-.01em;line-height:1.15;white-space:nowrap;box-shadow:0 5px 14px #0d1c304d}
+#mates small{display:block;font-size:14px;font-weight:700;margin-top:1px}
+#mates button.sug{background:#fff;color:var(--deep);border-color:var(--sun)}
+#mates button:disabled{opacity:.45;cursor:default}
+#status{position:absolute;left:50%;bottom:min(40%,330px);transform:translateX(-50%);width:max-content;max-width:calc(100% - 110px);background:#fffdf6eb;border-radius:20px;padding:6px 15px;font-weight:700;font-size:15px;text-align:center;white-space:pre-line}
+#status.low{bottom:72px}
+#gauge{position:absolute;left:18px;bottom:152px;height:24%;width:16px;border-radius:9px;background:#0d1c3080;box-shadow:0 0 0 2.5px var(--paper)}
+#fill{position:absolute;left:0;right:0;bottom:0;height:0;border-radius:9px;background:linear-gradient(0deg,#ffe27a,#f59b23 60%,var(--red))}
+#goal,#last{position:absolute;left:-4px;width:24px;height:4px;margin-bottom:-2px;border-radius:2px;background:#fff}
+#last{background:var(--red)}
+#goal::after{content:attr(data-t);position:absolute;left:31px;top:-9px;font-size:13px;font-weight:700;color:#fff;text-shadow:0 1px 4px #000c,0 0 2px #000a;white-space:nowrap}
+#mark,#kaim{position:absolute;left:0;top:0;width:0;height:0}
+#mark::before{content:"";position:absolute;left:-9px;top:-30px;border:9px solid transparent;border-top:13px solid var(--sun);filter:drop-shadow(0 2px 2px #0008)}
+#kaim::before{content:"";position:absolute;left:-7px;top:-7px;width:14px;height:14px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 4px #000a}
+#goal.zone{background:#ffffff59;border:solid #fff;border-width:3px 0;margin:0}
+#goal.zone::after{top:calc(50% - 10px)}
+#hint{position:absolute;left:50%;bottom:44px;width:0}
+#hint svg{position:absolute;left:14px;bottom:0;width:58px;animation:up 1.7s ease-in-out infinite;filter:drop-shadow(0 3px 5px #0007)}
+@keyframes up{0%{transform:translateY(24px);opacity:0}25%{transform:translateY(24px);opacity:1}65%{transform:translateY(-120px);opacity:1}80%,100%{transform:translateY(-150px);opacity:0}}
+#home,#end{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:clamp(24px,7vh,72px) 16px 16px;overflow:auto}
+h1{margin:0;font:400 clamp(44px,13vw,104px)/.95 "Bowlby One",Figtree,sans-serif;color:#fff;text-align:center;text-shadow:0 4px 0 var(--deep),0 10px 30px #0d1c3080}
+h1 small{display:block;font:800 clamp(18px,4.6vw,28px)/1.2 Figtree,sans-serif;margin-top:14px;text-shadow:0 2px 6px #0d1c30cc}
+.panel{width:min(440px,100%);padding:20px 18px 18px}
+.panel p{margin:0 0 6px;font-weight:700}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-bottom:11px}
+.panel p{line-height:1.2}
+.panel #sonb{margin:-6px 0 6px;font-size:15px;min-height:44px}
+.panel .note{font-weight:500;font-size:15px;margin:2px 0 12px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.seg small{display:block;font-size:13px;font-weight:500;margin-top:3px;white-space:nowrap}
+#fmt button{padding:7px 0;white-space:nowrap}
+.seg button{background:#ffffff24;color:#fff;border-radius:8px;padding:0 4px;font-size:15px}
+.seg button[aria-pressed=true]{background:#fff;color:var(--deep)}
+.go{display:block;width:100%;background:var(--sun);color:var(--ink);border-radius:10px;font:400 22px/1 "Bowlby One",Figtree,sans-serif;min-height:58px;margin-top:4px}
+.alt{display:block;width:100%;background:none;color:#fff;min-height:46px;margin-top:6px;text-decoration:underline;text-underline-offset:4px}
+#cards{position:absolute;inset:0;display:flex;flex-direction:column;background:linear-gradient(#5aa9dc,#cfe6ee 30%,#e3c99a)}
+#cards header{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:linear-gradient(#1d5cb2,var(--blue));color:#fff;border-bottom:4px solid var(--green);padding:10px 12px 8px;gap:8px}
+#cards header>div+div{border-left:2px solid #ffffff60;padding-left:10px}
+#cards h2{margin:0 0 6px;font:700 15px/1.1 Figtree,sans-serif}
+.team{display:flex;gap:6px}.team>div{text-align:center;width:52px}
+.team small{display:block;font-size:13px;font-weight:700;margin-top:2px;white-space:nowrap}
+.slot{width:46px;height:46px;margin:auto;border-radius:50%;border:2px solid #fff;overflow:hidden;background:#ffffff2e}
+.slot img{width:62px;margin:-2px 0 0 -10px;display:block}
+.slot.me{background:var(--sun) radial-gradient(circle at 38% 32%,#fff,#aab6c6 45%,#5c6a7d 62%,transparent 63%)}
+#list{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:12px;padding:12px;align-content:start;grid-auto-rows:max-content;max-width:1240px;width:100%;margin:auto}
+article{display:grid;grid-template-columns:112px 1fr;column-gap:12px;background:var(--paper);border-radius:14px;overflow:hidden;box-shadow:0 4px 12px #0d1c3033;border:3px solid transparent}
+article.avec{border-color:var(--blue)}article.contre{border-color:var(--red)}
+.ph{height:132px;border-bottom-right-radius:14px;overflow:hidden}.ph img{width:113px;display:block;height:132px}.ph img:not([src]){visibility:hidden}
+.tx{padding:9px 10px 0 0}article h3{margin:0;font:400 22px/1.05 "Bowlby One",Figtree,sans-serif}
+article em{font-style:normal;font-weight:700;font-size:14px;color:var(--blue)}
+article p{margin:0;font-size:14px;line-height:1.35}.bio{margin:2px 0 6px!important}
+.st{display:grid;grid-template-columns:38px 1fr 14px;gap:3px 8px;align-items:center;font-size:14px;font-weight:700}
+.st i{height:9px;border-radius:5px;background:#dfe3e6;overflow:hidden}.st i b{display:block;height:100%;background:var(--sun);border-right:2px solid var(--ink)}
+.at{grid-column:1/-1;padding:9px 12px 0}
+.ch{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;padding:9px 12px 12px;align-self:end}
+.ch button{padding:0 4px;font-size:15px;border-radius:9px;background:#e6e2d6}
+article.moi{border-color:var(--sun)}.moi .ch [aria-pressed=true]{background:var(--sun)}
+.avec .ch [aria-pressed=true]{background:var(--blue);color:#fff}.contre .ch [aria-pressed=true]{background:var(--red);color:#fff}
+#cards footer{display:grid;gap:8px;padding:10px 12px 12px;background:var(--deep)}
+#cards footer div{display:flex;gap:8px;justify-content:center;width:100%;max-width:560px;margin:auto}
+#dice,#dicevs{flex:1 1 auto}
+#clear:disabled{opacity:.45}
+#cards footer button{border-radius:10px;padding:0 13px;background:#ffffff26;color:#fff;white-space:nowrap}
+#cards footer .go{flex:1;margin:0;min-height:50px;background:var(--sun);color:var(--ink);font-size:17px;white-space:normal}
+#cards footer .go:disabled{background:#c9ccd2;font:700 15px/1.1 Figtree,sans-serif}
+#end{justify-content:center;background:#0d1c3059}
+#end h2{margin:0 0 6px;font:400 34px/1.05 "Bowlby One",Figtree,sans-serif}
+#end p{font-weight:500;margin-bottom:16px}
+#load{position:absolute;inset:0;display:grid;place-items:center;text-align:center;background:linear-gradient(#5aa9dc,#cfe6ee 55%,#d9bd8f 55.2%,#c9a873);font-weight:700;padding:20px;transition:opacity .5s}
+@media(min-width:760px){#mates{width:140px;right:max(12px,calc(50% - 380px))}#gauge{left:calc(50% - 360px)}#score b{font-size:34px}.mode{width:132px}}
+@media(max-height:560px){#gauge{bottom:142px;height:30%}#say{top:14%}#home{padding-top:14px;gap:12px}h1{font-size:44px}#status{bottom:44%}}
+@media(prefers-reduced-motion:reduce){#hint svg{animation:none}#say{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Terrain de pétanque vu depuis le cercle"></canvas>
+
+<div id="fade"></div>
+<div id="hud" hidden>
+  <div id="top">
+    <div id="score" class="sign">
+      <span>Vous</span><i></i><span id="oname">Marcel</span>
+      <b id="sme">0</b><b id="sop">0</b>
+      <div class="left" id="lme"></div><div class="left o" id="lop"></div>
+      <em id="serre" hidden>Score serré, plus précis</em>
+    </div>
+    <div id="tools">
+      <button class="ico" id="snd" aria-label="Son"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path id="sndw" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+      <button class="ico" id="menu" aria-label="Retour au menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
+    </div>
+  </div>
+  <button id="map"><canvas width="208" height="208"></canvas><span id="mapt">Aller voir</span></button>
+  <div id="mark" hidden></div><div id="kaim" hidden></div>
+  <div id="gauge" hidden><div id="fill"></div><div id="last" hidden></div><div id="goal" data-t="Cochonnet"></div></div>
+  <div id="status" role="status"></div>
+  <div id="hint" hidden><svg viewBox="0 0 48 60"><path d="M17 33V9a5 5 0 0 1 10 0v17l12 3c4 1 5 4 4.5 8l-2 11c-1 6-4 9-10 9h-6c-5 0-8-2-10-6L6 39c-2-5 3-8 6-5z" fill="#fff" stroke="#12233f" stroke-width="2.5" stroke-linejoin="round"/></svg></div>
+  <button id="keep" hidden></button>
+  <div id="mates" hidden></div>
+  <div id="foot" hidden>
+    <button class="mode" id="point" aria-pressed="true"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 31Q30 -18 52 31" stroke-dasharray="1 5.5"/><path d="M2 34h72" opacity=".35"/><circle cx="57" cy="29" r="4.5" fill="currentColor"/><circle cx="69" cy="31" r="1.8" fill="#d8432b" stroke="#d8432b"/></svg>Pointer<small>en cloche</small></button>
+    <button class="mode" id="tir" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 14Q32 10 52 23"/><path d="M4 21h14M8 27h16" opacity=".5"/><path d="M2 34h72" opacity=".35"/><circle cx="56" cy="26" r="4.5" fill="currentColor"/><circle cx="67" cy="29" r="4.5" fill="#c9713f" stroke="#c9713f"/></svg>Tirer<small>tendu et fort</small></button>
+  </div>
+  <div id="say"><b></b><span></span></div>
+</div>
+
+<div id="home" hidden>
+  <h1>Pétanque<small id="where">sur la place du village</small></h1>
+  <div class="panel sign" id="main">
+    <p>Formule</p>
+    <div class="seg" id="fmt"><button data-v="1">Tête-à-tête<small>1 contre 1</small></button><button data-v="2">Doublette<small>2 contre 2</small></button><button data-v="3">Triplette<small>3 contre 3</small></button></div>
+    <p>Niveau de l’ordinateur</p>
+    <div class="seg" id="lvl"><button data-v="0">Débutant</button><button data-v="1">Habitué</button><button data-v="2">Champion</button></div>
+    <p>Partie en</p>
+    <div class="seg" id="to"><button data-v="7">7 points</button><button data-v="13">13 points</button></div>
+    <button class="go" id="resume" hidden>Reprendre</button>
+    <button class="go" id="play">Jouer</button>
+    <div class="two"><button class="alt" id="train">S’entraîner</button><button class="alt" id="prefb">Réglages</button></div>
+  </div>
+  <div class="panel sign" id="prefs" hidden>
+    <p>Terrain</p>
+    <div class="seg" id="ter"><button data-v="0">Mon jardin</button><button data-v="1">La place</button></div>
+    <p>Bruit des boules</p>
+    <div class="seg" id="ring"><button data-v="0">Vraies boules</button><button data-v="1" id="own" hidden>Le mien</button></div>
+    <button class="alt" id="sonb">Importer mon propre son</button><input type="file" id="son" accept="audio/*,video/*" hidden>
+    <p class="note" id="sonmsg" role="status" hidden></p>
+    <p>Sensibilité du lancer</p>
+    <div class="seg" id="sens"><button data-v="0">Faible</button><button data-v="1">Moyenne</button><button data-v="2">Forte</button></div>
+    <p>Aide à la distance</p>
+    <div class="seg" id="aid"><button data-v="1">Avec</button><button data-v="0">Sans</button></div>
+    <button class="go" id="back2">C’est bon</button>
+  </div>
+  <div class="panel sign" id="crew" hidden>
+    <p>Qui pointe ?</p>
+    <div class="seg" id="pt"></div>
+    <p>Qui tire ?</p>
+    <div class="seg" id="ti"></div>
+    <p class="note" id="mid"></p>
+    <button class="go" id="begin">Commencer</button>
+    <button class="alt" id="back">Retour</button>
+  </div>
+</div>
+
+<div id="cards" hidden>
+  <header><div><h2>Votre équipe</h2><div class="team" id="us"></div></div><div><h2>En face</h2><div class="team" id="themt"></div></div></header>
+  <div id="list"></div>
+  <footer><div><button id="dice">Tout au hasard</button><button id="dicevs">Adversaires au hasard</button></div><div><button id="back3">Retour</button><button id="clear">Tout effacer</button><button class="go" id="next">Continuer</button></div></footer>
+</div>
+
+<div id="end" hidden><div class="panel sign"><h2></h2><p></p><button class="go" id="again">Rejouer</button><button class="alt" id="quit">Retour au menu</button></div></div>
+
+<div id="load"><span>On ratisse le terrain…</span></div>
+
+<script src="three.min.js"></script>
+<script src="son.js"></script>
+<script src="cast.js"></script>
+<script src="scene.js"></script>
+<script src="garden.js"></script>
+<script src="game.js"></script>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");</script>
+</body>
+</html>
