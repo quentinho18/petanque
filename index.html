@@ -49,6 +49,12 @@ button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 .ico svg{width:23px;height:23px}
 #map{position:absolute;right:12px;top:68px;width:104px;background:none;padding:0;color:#fff;text-shadow:0 1px 4px #0009;font-size:14px}
 #map canvas{display:block;width:104px;height:104px;border-radius:50%;box-shadow:0 0 0 3px var(--paper),0 6px 14px #0d1c3059;margin-bottom:8px}
+#film{position:absolute;inset:0;overflow:hidden}
+#film i{position:absolute;left:0;right:0;height:11%;background:#0b1424;transition:transform .35s}
+#film i:first-child{top:0;transform:translateY(-101%)}#film i:last-of-type{bottom:0;transform:translateY(101%)}
+#film b{position:absolute;left:0;right:0;bottom:calc(5.5% - 13px);text-align:center;font:400 22px/26px "Bowlby One",Figtree,sans-serif;color:var(--sun);opacity:0;transition:opacity .35s}
+.film #film i{transform:none}.film #film b{opacity:1}
+#hud.film>:not(#film):not(#say){visibility:hidden}
 #say{position:absolute;left:0;right:0;top:max(27%,206px);text-align:center;padding:0 16px;opacity:0;transform:scale(.6);transition:opacity .18s,transform .28s cubic-bezier(.2,1.8,.4,1)}
 #say.on{opacity:1;transform:none}
 #say b{display:block;font:400 clamp(38px,11vw,76px)/1 "Bowlby One",Figtree,sans-serif;color:#fff;text-shadow:0 3px 0 var(--deep),0 6px 22px #0d1c3099}
@@ -166,10 +172,11 @@ article.moi{border-color:var(--sun)}.moi .ch [aria-pressed=true]{background:var(
     <button class="mode" id="point" aria-pressed="true"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 31Q30 -18 52 31" stroke-dasharray="1 5.5"/><path d="M2 34h72" opacity=".35"/><circle cx="57" cy="29" r="4.5" fill="currentColor"/><circle cx="69" cy="31" r="1.8" fill="#d8432b" stroke="#d8432b"/></svg>Pointer<small>en cloche</small></button>
     <button class="mode" id="tir" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 14Q32 10 52 23"/><path d="M4 21h14M8 27h16" opacity=".5"/><path d="M2 34h72" opacity=".35"/><circle cx="56" cy="26" r="4.5" fill="currentColor"/><circle cx="67" cy="29" r="4.5" fill="#c9713f" stroke="#c9713f"/></svg>Tirer<small>tendu et fort</small></button>
   </div>
+  <div id="film" aria-hidden="true"><i></i><i></i><b>Boule de match</b></div>
   <div id="say"><b></b><span></span></div>
 </div>
 
-<button id="ver" data-v="8">Version 8</button>
+<button id="ver" data-v="9">Version 9</button>
 <div id="home" hidden>
   <h1>Pétanque<small id="where">sur la place du village</small></h1>
   <div class="panel sign" id="main">

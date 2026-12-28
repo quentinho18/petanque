@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), lerp = (a, b, t) => a + (b - a) * t;
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.2832 * Math.random());
 const G = 9.81, ROLL = 1.9, STEP = 1 / 240;            // gravité, freinage du gravier
-const KNOCK = { give: 1.15, max: 2.9, roll: 3.3 };     // cochonnet touché : élan transmis, vitesse maximale (m/s), freinage
+const KNOCK = { give: 1.15, seuil: .55, max: 1.5, roll: 4.6, tir: 3.3, cale: 1.4 }; // cochonnet touché : élan transmis, vitesse sous laquelle il ne bouge pas (m/s), vitesse maximale, freinage, freinage après un vrai tir, poids apparent quand on le pousse
 const ANGLE = { point: 50 * Math.PI / 180, tir: 7 * Math.PI / 180 }; // cloche / tendu
 const TIR = { carreau: .16, palet: .3, lynx: 1.15, high: .47, retro: .5 }; // tolérance autour du tir parfait (en diamètres de boule), bonus de Lucette, hauteur idéale du choc, élan gardé grâce à l'effet rétro
 const DMIN = 3, DMAX = 12;                             // portée du geste le plus doux / le plus fort
@@ -131,7 +131,7 @@ function move(b, dt, ideal) {
       if (!ideal) { if (imp > 1 && sp > .5 && !b.guide) { const a = gauss() * .012, x = v.x; v.x = x * Math.cos(a) - v.z * Math.sin(a); v.z = x * Math.sin(a) + v.z * Math.cos(a); const s = 1 + gauss() * .015; v.x *= s; v.z *= s; } if (imp > .7) { puff(p.x, p.z, imp); hit(260, Math.min(.9, imp * .16), .13, p.z); } }
     }
   } else if (!b.guide) {
-    const s = Math.hypot(v.x, v.z), n = s - (b.knocked && !b.noye ? KNOCK.roll : ROLL) * dt;
+    const s = Math.hypot(v.x, v.z), n = s - (b.knocked && !b.noye ? b.tire ? KNOCK.tir : KNOCK.roll : ROLL) * dt;
     if (n <= .01) { v.set(0, 0, 0); b.on = false; return; }
     v.x *= n / s; v.z *= n / s; p.x += v.x * dt; p.z += v.z * dt;
   } else { p.x += v.x * dt; p.z += v.z * dt; }
@@ -150,7 +150,8 @@ function launch(b, from, yaw, D, md, ang = ANGLE[md]) { // yaw : 0 = droit devan
 function touch(a, b) {
   const n = b.p.clone().sub(a.p), d = n.length(), R = a.r + b.r; if (d >= R || d < 1e-6) return; n.divideScalar(d);
   const rel = a.v.clone().sub(b.v).dot(n);
-  const o = (R - d) / (a.m + b.m); a.p.addScaledVector(n, -o * b.m); b.p.addScaledVector(n, o * a.m); for (const q of [a, b]) if (q.p.y < q.r) q.p.y = q.r;
+  const ma = a.team < 0 && !a.tire ? KNOCK.cale : a.m, mb = b.team < 0 && !b.tire ? KNOCK.cale : b.m, o = (R - d) / (ma + mb); a.p.addScaledVector(n, -o * mb); b.p.addScaledVector(n, o * ma); // calé dans le gravier, le cochonnet se laisse contourner plutôt que pousser
+  for (const q of [a, b]) if (q.p.y < q.r) q.p.y = q.r;
   if (rel <= 0) return; let retro = null;
   if (!(clock - (a.rang || -1) < .07 && clock - (b.rang || -1) < .07)) { clack(rel, a.p.z, a.team < 0 || b.team < 0); a.rang = b.rang = clock; } // un seul son par choc, pas un grésillement
   for (const [s, t] of [[a, b], [b, a]]) if (s === shot && s.mode === 'tir' && t.team >= 0 && !s.hit && !t.on) {
@@ -186,9 +187,10 @@ function touch(a, b) {
   const j = rel * (jk ? KNOCK.give : 1.82) / (1 / a.m + 1 / b.m);
   a.v.addScaledVector(n, -j / a.m); b.v.addScaledVector(n, j / b.m); if (retro) retro.v.multiplyScalar(TIR.retro);
   for (const q of [a, b]) { q.on = true; if (q.guide && !(q.hit && (q.hit.t === a || q.hit.t === b))) q.guide = null; if (!q.air && q.v.y < 0) q.v.y *= -.2; if (q.v.y > .3) q.air = true; else if (!q.air) q.v.y = 0; }
-  if (jk) { // un effleurement le déplace à peine, un tir plein fer l'envoie à un mètre ou deux
-    const v = Math.hypot(jk.v.x, jk.v.z), lim = Math.max(was, KNOCK.max * Math.tanh(v / KNOCK.max)); jk.knocked = true;
-    if (v > lim) { jk.v.x *= lim / v; jk.v.z *= lim / v; } jk.v.y = Math.min(jk.v.y, .8);
+  if (jk) { // calé dans le gravier : effleuré, il ne bouge pas ou à peine
+    const v = Math.hypot(jk.v.x, jk.v.z), lim = Math.max(was, v < KNOCK.seuil ? 0 : KNOCK.max * Math.tanh((v - KNOCK.seuil) / KNOCK.max)), q = jk === a ? b : a, sg = jk === a ? -1 : 1; jk.knocked = true;
+    if (v > lim) { jk.v.x *= lim / v || 0; jk.v.z *= lim / v || 0; } jk.v.y = Math.min(jk.v.y, lim < .3 ? 0 : .5); if (!lim && !was) { jk.air = false; jk.on = false; jk.v.set(0, 0, 0); }
+    if (rel < 1.6 && !q.air) { const over = (q.v.x * n.x + q.v.z * n.z) * sg - (jk.v.x * n.x + jk.v.z * n.z) * sg; if (over > 0) { q.v.x -= n.x * sg * over; q.v.z -= n.z * sg * over; } } // une boule qui roule doucement s'arrête contre lui
   }
 }
 function drive(jk, dx, dz, sp, noye) { // élan donné au cochonnet par un vrai tir : noye = plein fer, il file hors du terrain
@@ -232,7 +234,7 @@ const deal = () => { const n = game.train ? 1 : PER[game.fmt]; game.hand = [0, 1
 const roleOf = i => game.role[i] || 'm';
 const count = () => { game.left = game.hand.map(h => h.reduce((a, b) => a + b, 0)); };
 
-function clear() { run++; waiters = []; all().forEach(drop); balls = []; jack = shot = target = null; dents.forEach(d => d.visible = false); Object.values(people).forEach(r => r.visible = false); hand.visible = false; near = false; slow = 0; hush(); charge = -1; drag = null; tossing = fast = false; pass = null; $('mates').hidden = $('keep').hidden = $('noyer').hidden = true; phase = 'idle'; }
+function clear() { run++; waiters = []; all().forEach(drop); balls = []; jack = shot = target = null; dents.forEach(d => d.visible = false); Object.values(people).forEach(r => r.visible = false); hand.visible = false; near = false; slow = 0; hush(); charge = -1; drag = null; tossing = fast = false; pass = null; cut(); $('mates').hidden = $('keep').hidden = $('noyer').hidden = true; phase = 'idle'; }
 function hudScore() {
   giftUI();
   $('sme').textContent = game.train ? game.st.carreau : game.s[0]; $('sop').textContent = game.train ? game.st.palet : game.s[1];
@@ -367,12 +369,12 @@ function shoot(power, X) { // power 0..1 ; X : endroit visé par le doigt, en m�
   const t = aimAt(), from = held.getWorldPosition(V(0, 0, 0)); from.y = clamp(from.y, .75, 1.35); from.x = clamp(from.x, -.2, .2); from.z = clamp(from.z, -1.3, -.6);
   const yaw = Math.atan2(X - from.x, from.z - t.p.z), Dt = Math.hypot(t.p.x - from.x, from.z - t.p.z), md = tossing ? 'point' : mode, G = tossing ? null : gift;
   let D = lerp(DMIN, DMAX, power) + from.z; if (!tossing) D = Dt + (D - Dt) * (opt.aid ? md === 'tir' ? .5 : .7 : 1) * (G ? G.f : 1); if (G && G.max) D = clamp(D, Dt - G.max, Dt + G.max); D = Math.max(1.6, D); // l'aide ne touche que la distance
-  const b = tossing ? jack = mk(-1, 0, 0, JR) : mk(0, 0, 0); if (!tossing) balls.push(b); shot = b; launch(b, from, yaw, D, md, G && G.hop ? G.hop < .24 ? 1.12 : .95 : undefined); b.lynx = !!(G && G.lynx); b.vise = !tossing && md === 'tir' && t === jack;
+  const win = !tossing && decisive(0, md, t), b = tossing ? jack = mk(-1, 0, 0, JR) : mk(0, 0, 0); if (!tossing) balls.push(b); shot = b; launch(b, from, yaw, D, md, G && G.hop ? G.hop < .24 ? 1.12 : .95 : undefined); b.lynx = !!(G && G.lynx); b.vise = !tossing && md === 'tir' && t === jack;
   b.end = { x: clamp(from.x + Math.sin(yaw) * D, -2, 2), z: clamp(from.z - Math.cos(yaw) * D, -12.4, -2) };
   $('last').hidden = false; $('last').style.bottom = $('fill').style.height = power * 100 + '%';
   held.visible = false; handGo = 0; if (!tossing) { game.hand[0][0]--; count(); if (mode === 'tir') game.st.tir++; hudScore(); }
   $('foot').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = $('noyer').hidden = true; status(''); near = false; if (!opt.seen) { opt.seen = true; keep(); }
-  look('follow'); phase = 'fly'; giftUI();
+  look('follow'); phase = 'fly'; giftUI(); if (win) filmer(b, t);
 }
 
 async function swing(team, i, md, text, forJack) { // un joueur de l'ordinateur entre dans le cercle et balance le bras ; renvoie le point de lâcher
@@ -391,6 +393,31 @@ function masked(t) { // écart avec la boule qui cache la cible, vue du cercle (
   return gap;
 }
 const tight = () => !game.train && Math.max(...game.s) >= Math.floor(game.to * .7) && Math.abs(game.s[0] - game.s[1]) <= 2; // fin de partie serrée : dès 9 points sur 13, ou 4 sur 7, avec 2 points d'écart au plus
+// ---------- Boule de match : ralenti et caméra qui suit la boule ----------
+let film = null; const calm = matchMedia('(prefers-reduced-motion:reduce)');
+function decisive(team, md, t) { // ce lancer, s'il est réussi, donne-t-il la partie ? (il faut qu'en face il n'y ait plus de boule à jouer)
+  if (game.train || game.left[1 - team] || !jack || jack.dead) return false; const foes = live(1 - team), need = game.to - game.s[team], near = l => { const lim = l.length ? dist(l[0]) : 1e9; return live(team).filter(b => dist(b) < lim).length; };
+  if (md === 'tir' && t === jack) return game.left[team] - 1 >= need;
+  const rest = foes.filter(b => b !== t);
+  return (md === 'tir' ? near(rest) + (!rest.length || dist(t) < dist(rest[0]) ? 1 : 0) /* la boule tirée prend la place */ : holder() === team ? near(foes) + 1 : 1) >= need;
+}
+function filmer(b, t) { // t : cible du lancer
+  if (calm.matches) return; const d = Math.hypot(t.p.x - b.p.x, t.p.z - b.p.z) || 1;
+  film = { b, t, c: clock, real: 0, end: 0, ux: (t.p.x - b.p.x) / d, uz: (t.p.z - b.p.z) / d, tx: t.p.x, tz: t.p.z, fix: null }; $('hud').classList.add('film'); fast = false;
+}
+function cut() { if (!film) return; film = null; $('hud').classList.remove('film'); }
+function tempo(real) { // vitesse du temps pendant le film ; il s'arrête de lui-même après le choc ou quand la boule s'immobilise
+  const { b } = film, gap = Math.hypot(b.p.x - film.tx, b.p.z - film.tz), v = Math.hypot(b.v.x, b.v.z); film.real += real;
+  if (!film.end && (b.hit || b.jk)) film.end = 1.7; else if (!film.end && (b.dead || !b.on && !b.air)) film.end = .5; else if (!film.end && film.real > 9) film.end = .01;
+  if (film.end) { film.end -= real; if (film.end <= 0) { cut(); return 1; } return .5; }
+  if (clock - film.c < .12) return 1; return b.air && !b.land ? (b.mode === 'tir' ? gap < 1.3 ? .13 : .34 : gap < 1.5 ? .3 : .42) : v > 1.5 ? .4 : .5;
+}
+function filmCam() {
+  const { b, ux, uz } = film, gap = (film.tx - b.p.x) * ux + (film.tz - b.p.z) * uz, lx = FIELD.x - .12;
+  if (!film.fix && (gap < 1 || film.end)) film.fix = V(clamp(b.p.x - ux * .95 - uz * .5, -lx, lx), .42, b.p.z - uz * .95 + ux * .5); // tout près : la caméra s'arrête et regarde l'arrivée
+  if (film.fix) return { p: film.fix, l: V((b.p.x + film.tx) / 2, .06, (b.p.z + film.tz) / 2), f: 34, ty: 0, r: 7 };
+  return { p: V(clamp(b.p.x - ux * .95 - uz * .3, -lx, lx), Math.max(.3, b.p.y + .2), b.p.z - uz * .95 + ux * .3), l: V(b.p.x + ux * .8, b.p.y * .8, b.p.z + uz * .8), f: 44, ty: 0, r: 11 };
+}
 const cleared = (b, team) => !!b.hit && b.hit.t.team !== team && (b.hit.t.dead || Math.hypot(b.hit.t.p.x - b.hit.x, b.hit.t.p.z - b.hit.z) > .3); // tir réussi : la boule adverse est délogée
 let gift = null; // atout du personnage incarné, s'il joue sur le prochain lancer
 function myGift() { // mêmes conditions que edge() ; f : part de l'erreur de distance conservée. La direction reste toujours celle du doigt
@@ -432,9 +459,9 @@ async function aiThrow(team, ask) { // ask : consigne du joueur { i, md, t } ; s
   }
   const k = md === 'tir' ? 1 : 0, t = k ? ask && ask.t && !ask.t.dead ? ask.t : foe || jack : jack, E = edge(team, i, k, t), held0 = holder();
   const from = await swing(team, i, md, `${nameOf(team, i)} ${k ? 'tire' : 'pointe'}${E.show ? '\n' + E.show : ''}`);
-  const dx = t.p.x - from.x, dz = from.z - t.p.z, Dt = Math.hypot(dx, dz), b = mk(team, 0, 0); balls.push(b); shot = b; b.end = { x: t.p.x, z: t.p.z }; b.lynx = E.lynx; b.vise = !!k && !!ask && t === jack;
+  const win = decisive(team, md, t), dx = t.p.x - from.x, dz = from.z - t.p.z, Dt = Math.hypot(dx, dz), b = mk(team, 0, 0); balls.push(b); shot = b; b.end = { x: t.p.x, z: t.p.z }; b.lynx = E.lynx; b.vise = !!k && !!ask && t === jack;
   launch(b, from, Math.atan2(dx, dz) + E.noise() * E.m * (k ? L.ta : L.pa), Math.max(2, Dt + E.m * E.noise() * (k ? L.tl : L.pl) + (E.hop ? .02 : k ? 0 : -.08)), md, E.hop ? (E.hop < .24 ? 1.12 : .95) : undefined); // à la sautée : en cloche, par-dessus la boule de devant
-  game.hand[team][i]--; count(); hudScore(); look('watch'); follow(); await after(b, team, false); actor.visible = fast = false;
+  game.hand[team][i]--; count(); hudScore(); look('watch'); follow(); if (win) filmer(b, t); await after(b, team, false); actor.visible = fast = false;
   game.luck[castOf(team, i)] = k ? cleared(b, team) : !b.dead && !jack.dead && (dist(b) < .35 || holder() === team && held0 === 1 - team);
 }
 
@@ -463,7 +490,7 @@ async function after(b, team, me) { // attendre l'arrêt puis commenter le lance
     const [n, e] = game.left, p = Math.max(n, e), pts = p + (p > 1 ? ' points' : ' point');
     say('Cochonnet noyé !', game.train ? '' : n && e ? 'Les deux équipes ont encore des boules : mène nulle' : n ? `Il ${game.fmt > 1 ? 'nous' : 'vous'} reste ${n > 1 ? n + ' boules' : 'une boule'} : ${pts} pour ${game.fmt > 1 ? 'nous' : 'vous'}` : e ? `Il leur reste ${e > 1 ? e + ' boules' : 'une boule'} : ${pts}` : 'Plus de boules en main : mène nulle', true); await wait(1.2);
   }
-  await wait(h ? 2.1 : 1.6); hush(); shot = null; phase = 'idle';
+  cut(); await wait(h ? 2.1 : 1.6); hush(); shot = null; phase = 'idle';
 }
 
 // ---------- Caméra ----------
@@ -511,6 +538,7 @@ function placeHand(dt) {
 const cv = $('view');
 cv.addEventListener('pointerdown', e => {
   audio(); if (near && (phase === 'aim' || phase === 'order')) { near = false; return; }
+  if (film) return cut(); // toucher l'écran coupe le ralenti
   if (phase !== 'aim' && screen === 'play' && actor && actor.visible) { fast = true; if (!opt.quick) { opt.quick = true; keep(); } return; }
   if (phase !== 'aim' || drag) return; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
   drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t0: e.timeStamp, h: [[e.clientX, e.clientY, e.timeStamp]] };
@@ -641,13 +669,13 @@ function minimap() {
 let prev = performance.now(), acc = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const real = Math.min((now - prev) / 1000, .05); prev = now; if (slow > 0) slow -= real; const dt = real * (slow > 0 ? .22 : 1) * (fast ? 2.8 : 1); clock += dt;
+  const real = Math.min((now - prev) / 1000, .05); prev = now; if (slow > 0) slow -= real; const dt = real * (slow > 0 ? .22 : 1) * (fast ? 2.8 : 1) * (film && !(slow > 0) ? tempo(real) : 1); clock += dt;
   acc += dt; while (acc >= STEP) { physics(STEP); acc -= STEP; }
   let roll = 0; for (const b of all()) { spinMesh(b, dt); if (b.on && !b.air && !b.dead) roll = Math.max(roll, Math.hypot(b.v.x, b.v.z) * ear(b.p.z)); }
   if (ac) rollG.gain.setTargetAtTime(opt.sound ? Math.min(.22, roll * .1) : 0, ac.currentTime, .05);
   for (const s of dust) if (s.life > 0) { s.life -= dt * 1.5; s.v.multiplyScalar(1 - dt * 2.5); s.position.addScaledVector(s.v, dt); s.scale.setScalar(s.size * (2.4 - s.life * 1.4)); s.material.opacity = Math.max(0, s.life) * .5; s.visible = s.life > 0; }
   const W0 = waiters; waiters = []; const r0 = run, keepW = W0.filter(w => { if (w.cond()) { w.res(); return false; } return true; }); if (r0 === run) waiters = keepW.concat(waiters);
-  const g = goal(), a = 1 - Math.exp(-real * g.r * (fast ? 2 : 1)); cam.p.lerp(g.p, a); cam.l.lerp(g.l, a); cam.f += (g.f - cam.f) * a; cam.ty += (g.ty - cam.ty) * a;
+  const g = film && clock - film.c > .1 ? filmCam() : goal(), a = 1 - Math.exp(-real * g.r * (fast ? 2 : 1)); cam.p.lerp(g.p, a); cam.l.lerp(g.l, a); cam.f += (g.f - cam.f) * a; cam.ty += (g.ty - cam.ty) * a;
   camera.position.copy(cam.p); camera.fov = cam.f; camera.updateProjectionMatrix(); camera.lookAt(cam.l); camera.rotateX(Math.atan(-cam.ty * Math.tan(cam.f * Math.PI / 360)));
   const wasNear = cam.p.z < -.6; if (phase === 'aim' || handGo >= 0) hand.visible = !wasNear && handGo < 1.6; else if (phase !== 'fly') hand.visible = false;
   if (charge >= 0) { charge += real * .75; $('fill').style.height = (1 - Math.abs(1 - charge % 2)) * 100 + '%'; }
