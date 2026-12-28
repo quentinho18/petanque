@@ -267,7 +267,7 @@ const sealed = () => { const { w, pts } = ground(); return w !== null && game.le
 async function match(resumed) {
   while (Math.max(...game.s) < game.to) {
     if (!resumed) {
-      balls.forEach(drop); balls = []; if (jack) drop(jack); jack = null; dents.forEach(d => d.visible = false); deal(); game.last = null; hudScore(); $('foot').hidden = true;
+      balls.forEach(drop); balls = []; if (jack) drop(jack); jack = null; dents.forEach(d => d.visible = false); deal(); game.last = null; game.vide = false; hudScore(); $('foot').hidden = true;
       const turn = sideOf() !== world.side; if (turn) { $('fade').className = 'on'; await wait(.4); setSide(sideOf()); }
       status(`Mène ${game.mene}${turn ? ', on change de sens' : ''}`); look('feet'); $('fade').className = ''; if (turn || cam.p.z > .6) { const g = goal(); cam.p.copy(g.p); cam.l.copy(g.l); cam.f = g.f; } await wait(1.3);
       await throwJack(game.first); look('player');
@@ -275,11 +275,12 @@ async function match(resumed) {
     resumed = false;
     while (game.left[0] + game.left[1] > 0 && !jack.dead && !sealed()) {
       save();
-      const h = holder(); let who = h === null ? (game.last === null ? game.first : 1 - game.last) : game.left[1 - h] ? 1 - h : h;
+      const h = holder(); // plus aucune boule en jeu : l'équipe dont le lancer vient de vider le terrain rejoue, puis on alterne ; si la première boule de la mène sort, c'est à l'adversaire
+      let who = h === null ? (game.last === null ? game.first : game.vide ? game.last : 1 - game.last) : game.left[1 - h] ? 1 - h : h;
       if (!game.left[who]) who = 1 - who;
       if (who === 0) { const ask = await myThrow(); if (ask && ask.keep) break; if (ask) await aiThrow(0, ask); } // lancer soi-même ou désigner un partenaire
       else await aiThrow(1);
-      game.last = who;
+      game.last = who; game.vide = h !== null && holder() === null;
     }
     let { w, pts } = ground(); const early = sealed() && game.left[0] + game.left[1] > 0;
     if (jack.dead) { w = game.left[0] && !game.left[1] ? 0 : game.left[1] && !game.left[0] ? 1 : null; pts = w === null ? 0 : game.left[w]; }
@@ -333,7 +334,7 @@ function tell() {
   giftUI(); if (phase !== 'aim' && phase !== 'order' || tossing) return;
   mates(); if (phase === 'order') { status('À quel partenaire de jouer ?'); return; }
   if (mode === 'tir') { status(target && target !== jack ? (target.team === 1 ? 'Visez la boule cuivrée' : 'Attention, boule de votre camp') + `, à ${(-target.p.z).toFixed(1).replace('.', ',')} m` : 'Aucune boule à tirer, visez le cochonnet'); return; }
-  const h = holder(); status(h === null ? game.fmt > 1 ? 'À vous ou à un partenaire' : 'À vous de pointer' : h ? (game.train ? `Boule cuivrée à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`);
+  const h = holder(); status(h === null ? game.vide && game.last === 0 ? 'Terrain vide, rejouez' : game.fmt > 1 ? 'À vous ou à un partenaire' : 'À vous de pointer' : h ? (game.train ? `Boule cuivrée à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`);
 }
 function pick() { const l = jack ? live(1)[0] : null; target = l || jack; }
 function setMode(m) {
