@@ -150,7 +150,7 @@ function launch(b, from, yaw, D, md, ang = ANGLE[md]) { // yaw : 0 = droit devan
 function touch(a, b) {
   const n = b.p.clone().sub(a.p), d = n.length(), R = a.r + b.r; if (d >= R || d < 1e-6) return; n.divideScalar(d);
   const rel = a.v.clone().sub(b.v).dot(n);
-  const ma = a.team < 0 && !a.tire ? KNOCK.cale : a.m, mb = b.team < 0 && !b.tire ? KNOCK.cale : b.m, o = (R - d) / (ma + mb); a.p.addScaledVector(n, -o * mb); b.p.addScaledVector(n, o * ma); // calé dans le gravier, le cochonnet se laisse contourner plutôt que pousser
+  const ma = a.team < 0 && !a.tire ? KNOCK.cale : a.m, mb = b.team < 0 && !b.tire ? KNOCK.cale : b.m, o = (R - d) / (ma + mb); a.p.addScaledVector(n, -o * mb); b.p.addScaledVector(n, o * ma); for (const q of [a, b]) if (!q.air) q.p.y = q.r; /* posée : elle reste au sol */ // calé dans le gravier, le cochonnet se laisse contourner plutôt que pousser
   for (const q of [a, b]) if (q.p.y < q.r) q.p.y = q.r;
   if (rel <= 0) return; let retro = null;
   if (!(clock - (a.rang || -1) < .07 && clock - (b.rang || -1) < .07)) { clack(rel, a.p.z, a.team < 0 || b.team < 0); a.rang = b.rang = clock; } // un seul son par choc, pas un grésillement
@@ -189,7 +189,7 @@ function touch(a, b) {
   for (const q of [a, b]) { q.on = true; if (q.guide && !(q.hit && (q.hit.t === a || q.hit.t === b))) q.guide = null; if (!q.air && q.v.y < 0) q.v.y *= -.2; if (q.v.y > .3) q.air = true; else if (!q.air) q.v.y = 0; }
   if (jk) { // calé dans le gravier : effleuré, il ne bouge pas ou à peine
     const v = Math.hypot(jk.v.x, jk.v.z), lim = Math.max(was, v < KNOCK.seuil ? 0 : KNOCK.max * Math.tanh((v - KNOCK.seuil) / KNOCK.max)), q = jk === a ? b : a, sg = jk === a ? -1 : 1; jk.knocked = true;
-    if (v > lim) { jk.v.x *= lim / v || 0; jk.v.z *= lim / v || 0; } jk.v.y = Math.min(jk.v.y, lim < .3 ? 0 : .5); if (!lim && !was) { jk.air = false; jk.on = false; jk.v.set(0, 0, 0); }
+    if (v > lim) { jk.v.x *= lim / v || 0; jk.v.z *= lim / v || 0; } jk.v.y = Math.min(jk.v.y, lim < .3 ? 0 : .5); if (!lim && !was) { jk.air = false; jk.on = false; jk.v.set(0, 0, 0); jk.p.y = jk.r; }
     if (rel < 1.6 && !q.air) { const over = (q.v.x * n.x + q.v.z * n.z) * sg - (jk.v.x * n.x + jk.v.z * n.z) * sg; if (over > 0) { q.v.x -= n.x * sg * over; q.v.z -= n.z * sg * over; } } // une boule qui roule doucement s'arrête contre lui
   }
 }
@@ -212,7 +212,7 @@ function spinMesh(b, dt) {
   const s = Math.hypot(b.v.x, b.v.z);
   if (b.air || b.guide || Math.abs(b.spin) > .5 && !b.on) { QX.setFromAxisAngle(AX, -b.spin * dt); b.mesh.quaternion.premultiply(QX); b.spin *= Math.exp(-dt * (b.air ? .2 : 2.4)); }
   else if (s > .01) { QX.setFromAxisAngle(V(b.v.z / s, 0, -b.v.x / s), s * dt / b.r); b.mesh.quaternion.premultiply(QX); b.spin = 0; }
-  b.mesh.position.copy(b.p);
+  if (b.q && b.q.distanceToSquared(b.p) < .01) b.mesh.position.lerpVectors(b.q, b.p, clamp(acc / STEP, 0, 1)); else b.mesh.position.copy(b.p); // entre deux calculs : mouvement fluide même au ralenti
 }
 const still = () => all().every(b => !b.on && !b.air && !(b.fade > 0));
 
@@ -403,7 +403,8 @@ function decisive(team, md, t) { // ce lancer, s'il est réussi, donne-t-il la p
 }
 function filmer(b, t) { // t : cible du lancer
   if (calm.matches) return; const d = Math.hypot(t.p.x - b.p.x, t.p.z - b.p.z) || 1;
-  film = { b, t, c: clock, real: 0, end: 0, ux: (t.p.x - b.p.x) / d, uz: (t.p.z - b.p.z) / d, tx: t.p.x, tz: t.p.z, fix: null }; $('hud').classList.add('film'); fast = false;
+  film = { b, t, c: clock, real: 0, end: 0, ux: (t.p.x - b.p.x) / d, uz: (t.p.z - b.p.z) / d, tx: t.p.x, tz: t.p.z, fix: null, cut: view === 'watch' ? 1 : 0 }; // lancer d'un autre joueur : on passe directement derrière la boule, sans le traverser
+  $('hud').classList.add('film'); fast = false;
 }
 function cut() { if (!film) return; film = null; $('hud').classList.remove('film'); }
 function tempo(real) { // vitesse du temps pendant le film ; il s'arrête de lui-même après le choc ou quand la boule s'immobilise
@@ -413,7 +414,7 @@ function tempo(real) { // vitesse du temps pendant le film ; il s'arrête de lui
   if (clock - film.c < .12) return 1; return b.air && !b.land ? (b.mode === 'tir' ? gap < 1.3 ? .13 : .34 : gap < 1.5 ? .3 : .42) : v > 1.5 ? .4 : .5;
 }
 function filmCam() {
-  const { b, ux, uz } = film, gap = (film.tx - b.p.x) * ux + (film.tz - b.p.z) * uz, lx = FIELD.x - .12;
+  const { ux, uz } = film, b = { p: film.b.mesh.position },  gap = (film.tx - b.p.x) * ux + (film.tz - b.p.z) * uz, lx = FIELD.x - .12;
   if (!film.fix && (gap < 1 || film.end)) film.fix = V(clamp(b.p.x - ux * .95 - uz * .5, -lx, lx), .42, b.p.z - uz * .95 + ux * .5); // tout près : la caméra s'arrête et regarde l'arrivée
   if (film.fix) return { p: film.fix, l: V((b.p.x + film.tx) / 2, .06, (b.p.z + film.tz) / 2), f: 34, ty: 0, r: 7 };
   return { p: V(clamp(b.p.x - ux * .95 - uz * .3, -lx, lx), Math.max(.3, b.p.y + .2), b.p.z - uz * .95 + ux * .3), l: V(b.p.x + ux * .8, b.p.y * .8, b.p.z + uz * .8), f: 44, ty: 0, r: 11 };
@@ -669,15 +670,15 @@ function minimap() {
 let prev = performance.now(), acc = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const real = Math.min((now - prev) / 1000, .05); prev = now; if (slow > 0) slow -= real; const dt = real * (slow > 0 ? .22 : 1) * (fast ? 2.8 : 1) * (film && !(slow > 0) ? tempo(real) : 1); clock += dt;
-  acc += dt; while (acc >= STEP) { physics(STEP); acc -= STEP; }
+  const real = clamp((now - prev) / 1000, 0, .05); prev = now; if (slow > 0) slow -= real; const dt = real * (slow > 0 ? .22 : 1) * (fast ? 2.8 : 1) * (film && !(slow > 0) ? tempo(real) : 1); clock += dt;
+  acc += dt; while (acc >= STEP) { for (const b of all()) b.q ? b.q.copy(b.p) : b.q = b.p.clone(); physics(STEP); acc -= STEP; }
   let roll = 0; for (const b of all()) { spinMesh(b, dt); if (b.on && !b.air && !b.dead) roll = Math.max(roll, Math.hypot(b.v.x, b.v.z) * ear(b.p.z)); }
   if (ac) rollG.gain.setTargetAtTime(opt.sound ? Math.min(.22, roll * .1) : 0, ac.currentTime, .05);
   for (const s of dust) if (s.life > 0) { s.life -= dt * 1.5; s.v.multiplyScalar(1 - dt * 2.5); s.position.addScaledVector(s.v, dt); s.scale.setScalar(s.size * (2.4 - s.life * 1.4)); s.material.opacity = Math.max(0, s.life) * .5; s.visible = s.life > 0; }
   const W0 = waiters; waiters = []; const r0 = run, keepW = W0.filter(w => { if (w.cond()) { w.res(); return false; } return true; }); if (r0 === run) waiters = keepW.concat(waiters);
-  const g = film && clock - film.c > .1 ? filmCam() : goal(), a = 1 - Math.exp(-real * g.r * (fast ? 2 : 1)); cam.p.lerp(g.p, a); cam.l.lerp(g.l, a); cam.f += (g.f - cam.f) * a; cam.ty += (g.ty - cam.ty) * a;
+  const g = film && (film.cut || clock - film.c > .1) ? filmCam() : goal(), a = 1 - Math.exp(-real * g.r * (fast ? 2 : 1)); if (film && film.cut === 1) { film.cut = 2; cam.p.copy(g.p); cam.l.copy(g.l); cam.f = g.f; cam.ty = 0; } cam.p.lerp(g.p, a); cam.l.lerp(g.l, a); cam.f += (g.f - cam.f) * a; cam.ty += (g.ty - cam.ty) * a;
   camera.position.copy(cam.p); camera.fov = cam.f; camera.updateProjectionMatrix(); camera.lookAt(cam.l); camera.rotateX(Math.atan(-cam.ty * Math.tan(cam.f * Math.PI / 360)));
-  const wasNear = cam.p.z < -.6; if (phase === 'aim' || handGo >= 0) hand.visible = !wasNear && handGo < 1.6; else if (phase !== 'fly') hand.visible = false;
+  const wasNear = cam.p.z < -.6 || !!film && clock - film.c > .3; if (phase === 'aim' || handGo >= 0) hand.visible = !wasNear && handGo < 1.6; else if (phase !== 'fly') hand.visible = false;
   if (charge >= 0) { charge += real * .75; $('fill').style.height = (1 - Math.abs(1 - charge % 2)) * 100 + '%'; }
   placeHand(real); world.feet.visible = cam.p.z < 2 && phase !== 'rival' && view !== 'watch' && view !== 'home';
   camera.updateMatrixWorld();
