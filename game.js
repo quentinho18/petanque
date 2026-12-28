@@ -174,10 +174,11 @@ function touch(a, b) {
     }
     retro = s;
   }
-  const sj = shot && shot.vise && !shot.hit && (a === shot && b === jack || b === shot && a === jack) ? shot : null;
-  if (sj) { // seulement si le tireur visait le cochonnet : un tir raté qui lui tombe dessus le déplace, sans plus
+  const sj = shot && shot.mode === 'tir' && !shot.hit && (a === shot && b === jack || b === shot && a === jack) ? shot : null;
+  if (sj) { // plein fer sur le cochonnet : il sort. Tir raté sur une boule : même effet, mais il faut tomber bien dessus
+    const [wide, bounce] = sj.vise ? [.6, .11] : [.42, .05];
     const vh = Math.hypot(sj.v.x, sj.v.z), ux = sj.v.x / vh, uz = sj.v.z / vh, dx = jack.p.x - sj.p.x, dz = jack.p.z - sj.p.z, side = (ux * dz - uz * dx) / (BR + JR), first = !sj.jk; sj.jk = true;
-    if (first && Math.abs(side) < .6 && ux * dx + uz * dz > 0 && (!sj.land || Math.hypot(sj.land.x - jack.p.x, sj.land.z - jack.p.z) < .11)) { // plein fer : noyé
+    if (first && Math.abs(side) < wide && ux * dx + uz * dz > 0 && (!sj.land || Math.hypot(sj.land.x - jack.p.x, sj.land.z - jack.p.z) < bounce)) { // plein fer : noyé
       const a0 = side * .7, c = Math.cos(a0), q = Math.sin(a0); drive(jack, ux * c - uz * q, uz * c + ux * q, Math.max(7.5, vh * .95), true); slow = .55; puff(jack.p.x, jack.p.z, 5); sj.v.x *= .55; sj.v.z *= .55; return;
     }
   }
