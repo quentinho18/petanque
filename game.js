@@ -6,6 +6,7 @@ const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.283
 const G = 9.81, ROLL = 1.9, STEP = 1 / 240;            // gravité, freinage du gravier
 const KNOCK = { give: 1.15, max: 2.9, roll: 3.3 };     // cochonnet touché : élan transmis, vitesse maximale (m/s), freinage
 const ANGLE = { point: 50 * Math.PI / 180, tir: 7 * Math.PI / 180 }; // cloche / tendu
+const TIR = { carreau: .16, palet: .3, lynx: 1.15, high: .47, retro: .5 }; // tolérance autour du tir parfait (en diamètres de boule), bonus de Lucette, hauteur idéale du choc, élan gardé grâce à l'effet rétro
 const DMIN = 3, DMAX = 12;                             // portée du geste le plus doux / le plus fort
 const LEVELS = [{ pl: .95, pa: .05, tl: .55, ta: .026, tir: .25 }, { pl: .45, pa: .024, tl: .26, ta: .0125, tir: .55 }, { pl: .2, pa: .011, tl: .13, ta: .0062, tir: .85 }];
 const PER = { 1: 3, 2: 3, 3: 2 };                      // boules par joueur en tête-à-tête, doublette, triplette
@@ -150,26 +151,28 @@ function touch(a, b) {
   const n = b.p.clone().sub(a.p), d = n.length(), R = a.r + b.r; if (d >= R || d < 1e-6) return; n.divideScalar(d);
   const rel = a.v.clone().sub(b.v).dot(n);
   const o = (R - d) / (a.m + b.m); a.p.addScaledVector(n, -o * b.m); b.p.addScaledVector(n, o * a.m); for (const q of [a, b]) if (q.p.y < q.r) q.p.y = q.r;
-  if (rel <= 0) return;
+  if (rel <= 0) return; let retro = null;
   if (!(clock - (a.rang || -1) < .07 && clock - (b.rang || -1) < .07)) { clack(rel, a.p.z, a.team < 0 || b.team < 0); a.rang = b.rang = clock; } // un seul son par choc, pas un grésillement
   for (const [s, t] of [[a, b], [b, a]]) if (s === shot && s.mode === 'tir' && t.team >= 0 && !s.hit && !t.on) {
     const vh = Math.hypot(s.v.x, s.v.z), ux = s.v.x / vh, uz = s.v.z / vh, dx = t.p.x - s.p.x, dz = t.p.z - s.p.z;
     const side = (ux * dz - uz * dx) / (2 * BR), off = Math.abs(side); // décalage latéral : 0 = plein fer, 1 = effleurée
-    const clean = !s.land || Math.hypot(s.land.x - t.p.x, s.land.z - t.p.z) < .3; // un rebond loin devant ne compte pas
-    s.hit = { t, x: t.p.x, z: t.p.z, kind: clean && off < (s.lynx ? .72 : .5) ? 'carreau' : clean && off < (s.lynx ? .97 : .85) ? 'palet' : 'touche' };
+    const high = (s.p.y - t.p.y) / (2 * BR) - TIR.high, q0 = Math.hypot(side, high * .8), tol = s.lynx ? TIR.lynx : 1; // q0 : écart au tir parfait, en largeur et en hauteur
+    const fer = !s.land, near = fer || Math.hypot(s.land.x - t.p.x, s.land.z - t.p.z) < .2; // carreau : plein fer obligatoire ; palet : un rebond juste devant passe
+    s.hit = { t, q: q0, fer, x: t.p.x, z: t.p.z, kind: fer && q0 < TIR.carreau * tol ? 'carreau' : near && (fer ? q0 : off + .12) < TIR.palet * tol ? 'palet' : 'touche' };
     slow = .55; puff(t.p.x, t.p.z, 5);
     if (s.hit.kind !== 'touche') {
       // La boule frappée part, la tireuse prend sa place (carreau) ou s'arrête tout près (palet)
       const a0 = side * .75, c = Math.cos(a0), q = Math.sin(a0), sp = vh * (s.hit.kind === 'carreau' ? .42 : .36);
       t.v.set((ux * c - uz * q) * sp, .9, (uz * c + ux * q) * sp); t.air = t.on = true; t.spin = 6;
-      const go = s.hit.kind === 'carreau' ? rnd(0, .05) : rnd(.2, .55), l = -Math.sign(side || 1) * (s.hit.kind === 'carreau' ? 0 : rnd(.05, .3));
+      const go = s.hit.kind === 'carreau' ? q0 / (TIR.carreau * tol) * rnd(.08, .2) : rnd(.25, .75), l = -Math.sign(side || 1) * (s.hit.kind === 'carreau' ? 0 : rnd(.05, .3));
       s.guide = { x: t.p.x + ux * go - uz * l, z: t.p.z + uz * go + ux * l };
       s.v.set(0, .95, 0); s.air = s.on = true; s.spin = -16; return;
     }
+    retro = s;
   }
   const jk = a.team < 0 ? a : b.team < 0 ? b : null, was = jk && Math.hypot(jk.v.x, jk.v.z);
   const j = rel * (jk ? KNOCK.give : 1.82) / (1 / a.m + 1 / b.m);
-  a.v.addScaledVector(n, -j / a.m); b.v.addScaledVector(n, j / b.m);
+  a.v.addScaledVector(n, -j / a.m); b.v.addScaledVector(n, j / b.m); if (retro) retro.v.multiplyScalar(TIR.retro);
   for (const q of [a, b]) { q.on = true; if (q.guide && !(q.hit && (q.hit.t === a || q.hit.t === b))) q.guide = null; if (!q.air && q.v.y < 0) q.v.y *= -.2; if (q.v.y > .3) q.air = true; else if (!q.air) q.v.y = 0; }
   if (jk) { // un effleurement le déplace à peine, un tir plein fer l'envoie à un mètre ou deux
     const v = Math.hypot(jk.v.x, jk.v.z), lim = Math.max(was, KNOCK.max * Math.tanh(v / KNOCK.max)); jk.knocked = true;
@@ -317,7 +320,7 @@ async function myThrow() {
   let led = false; await until(() => { if (phase === 'aim') led = holder() === 1; return phase === 'fly' || pass; });
   if (pass) { drag = null; charge = -1; near = false; phase = 'idle'; $('foot').hidden = $('gauge').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = true; return pass; }
   const b = shot, k = b.mode === 'tir'; await after(b, 0, true);
-  game.mood = null; if (game.me !== null) game.luck[game.me] = k ? !!(b.hit && b.hit.kind !== 'touche' && b.hit.t.team === 1) : !b.dead && !jack.dead && (dist(b) < .35 || holder() === 0 && led);
+  game.mood = null; if (game.me !== null) game.luck[game.me] = k ? cleared(b, 0) : !b.dead && !jack.dead && (dist(b) < .35 || holder() === 0 && led);
 }
 function mates() { // pour chaque partenaire : pointer ou tirer, au choix, sans rapport avec le mode du joueur
   const el = $('mates'), on = (phase === 'aim' || phase === 'order') && !tossing && game.fmt > 1; el.hidden = !on; if (!on) return;
@@ -373,6 +376,7 @@ function masked(t) { // écart avec la boule qui cache la cible, vue du cercle (
   return gap;
 }
 const tight = () => !game.train && Math.max(...game.s) >= Math.floor(game.to * .7) && Math.abs(game.s[0] - game.s[1]) <= 2; // fin de partie serrée : dès 9 points sur 13, ou 4 sur 7, avec 2 points d'écart au plus
+const cleared = (b, team) => !!b.hit && b.hit.t.team !== team && (b.hit.t.dead || Math.hypot(b.hit.t.p.x - b.hit.x, b.hit.t.p.z - b.hit.z) > .3); // tir réussi : la boule adverse est délogée
 let gift = null; // atout du personnage incarné, s'il joue sur le prochain lancer
 function myGift() { // mêmes conditions que edge() ; f : part de l'erreur de distance conservée. La direction reste toujours celle du doigt
   const c = CHARS[game.me]; if (!c) return null;
@@ -415,7 +419,7 @@ async function aiThrow(team, ask) { // ask : consigne du joueur { i, md, t } ; s
   const dx = t.p.x - from.x, dz = from.z - t.p.z, Dt = Math.hypot(dx, dz), b = mk(team, 0, 0); balls.push(b); shot = b; b.end = { x: t.p.x, z: t.p.z }; b.lynx = E.lynx;
   launch(b, from, Math.atan2(dx, dz) + E.noise() * E.m * (k ? L.ta : L.pa), Math.max(2, Dt + E.m * E.noise() * (k ? L.tl : L.pl) + (E.hop ? .02 : k ? 0 : -.08)), md, E.hop ? (E.hop < .24 ? 1.12 : .95) : undefined); // à la sautée : en cloche, par-dessus la boule de devant
   game.hand[team][i]--; count(); hudScore(); look('watch'); follow(); await after(b, team, false); actor.visible = fast = false;
-  game.luck[castOf(team, i)] = k ? !!(b.hit && b.hit.kind !== 'touche' && b.hit.t.team !== team) : !b.dead && !jack.dead && (dist(b) < .35 || holder() === team && held0 === 1 - team);
+  game.luck[castOf(team, i)] = k ? cleared(b, team) : !b.dead && !jack.dead && (dist(b) < .35 || holder() === team && held0 === 1 - team);
 }
 
 async function after(b, team, me) { // attendre l'arrêt puis commenter le lancer

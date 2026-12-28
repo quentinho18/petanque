@@ -1,7 +1,7 @@
 // Fiches des joueurs. point et tir : notes sur 10. atout : effet réel en jeu (voir la fonction edge de game.js).
 // Les cinq premiers gardent leur numéro : les parties enregistrées s'y réfèrent.
 const CHARS = [
-  { name: 'Lucette', nick: 'L’œil de lynx', point: 5, tir: 9, atout: 'Plein fer', key: 'lynx', does: 'Ses carreaux et ses palets passent même quand la boule est prise de côté.', bio: 'Tireuse née. Elle annonce le carreau avant de lancer.', bg: '#e9a7a0',
+  { name: 'Lucette', nick: 'L’œil de lynx', point: 5, tir: 9, atout: 'Plein fer', key: 'lynx', does: 'Ses carreaux et ses palets passent même quand son tir n’est pas tout à fait parfait.', bio: 'Tireuse née. Elle annonce le carreau avant de lancer.', bg: '#e9a7a0',
     look: { shirt: 0xd8567a, pants: 0x3d4f78, hair: 0xe4ddd2, style: 'bun', hat: 'none', glasses: 0xb03050, tall: .95 } },
   { name: 'Marcel', nick: 'Le métronome', point: 7, tir: 6, atout: 'Régulier', key: 'regulier', does: 'Il ne rate jamais complètement un lancer.', bio: 'Quarante ans de concours, toujours le même geste.', bg: '#a9c6dd',
     look: { shirt: 0xf4f0e2, pants: 0x3f5b7f, hair: 0xcfc8ba, hat: 'cap', cap: 0x5b5146, belly: .155, mous: true } },
