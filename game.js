@@ -131,7 +131,7 @@ function move(b, dt, ideal) {
       if (!ideal) { if (imp > 1 && sp > .5 && !b.guide) { const a = gauss() * .012, x = v.x; v.x = x * Math.cos(a) - v.z * Math.sin(a); v.z = x * Math.sin(a) + v.z * Math.cos(a); const s = 1 + gauss() * .015; v.x *= s; v.z *= s; } if (imp > .7) { puff(p.x, p.z, imp); hit(260, Math.min(.9, imp * .16), .13, p.z); } }
     }
   } else if (!b.guide) {
-    const s = Math.hypot(v.x, v.z), n = s - (b.knocked ? KNOCK.roll : ROLL) * dt;
+    const s = Math.hypot(v.x, v.z), n = s - (b.knocked && !b.noye ? KNOCK.roll : ROLL) * dt;
     if (n <= .01) { v.set(0, 0, 0); b.on = false; return; }
     v.x *= n / s; v.z *= n / s; p.x += v.x * dt; p.z += v.z * dt;
   } else { p.x += v.x * dt; p.z += v.z * dt; }
@@ -160,6 +160,10 @@ function touch(a, b) {
     const fer = !s.land, near = fer || Math.hypot(s.land.x - t.p.x, s.land.z - t.p.z) < .2; // carreau : plein fer obligatoire ; palet : un rebond juste devant passe
     s.hit = { t, q: q0, fer, x: t.p.x, z: t.p.z, kind: fer && q0 < TIR.carreau * tol ? 'carreau' : near && (fer ? q0 : off + .12) < TIR.palet * tol ? 'palet' : 'touche' };
     slow = .55; puff(t.p.x, t.p.z, 5);
+    if (jack && !jack.dead) { // boule collée au cochonnet et prise de face : le choc passe à travers, le cochonnet part très loin
+      const jx = jack.p.x - t.p.x, jz = jack.p.z - t.p.z, jd = Math.hypot(jx, jz), gap = jd - BR - JR, face = (jx * ux + jz * uz) / jd, near = clamp(1 - (gap - .03) / .17, 0, 1);
+      if (near > 0 && face > .5) drive(jack, jx + ux * jd, jz + uz * jd, vh * face * near * (s.hit.kind === 'carreau' ? .8 : s.hit.kind === 'palet' ? .68 : .72 * Math.max(0, 1 - off)));
+    }
     if (s.hit.kind !== 'touche') {
       // La boule frappée part, la tireuse prend sa place (carreau) ou s'arrête tout près (palet)
       const a0 = side * .75, c = Math.cos(a0), q = Math.sin(a0), sp = vh * (s.hit.kind === 'carreau' ? .42 : .36);
@@ -170,6 +174,13 @@ function touch(a, b) {
     }
     retro = s;
   }
+  const sj = shot && shot.mode === 'tir' && !shot.hit && (a === shot && b === jack || b === shot && a === jack) ? shot : null;
+  if (sj) { // tir sur le cochonnet
+    const vh = Math.hypot(sj.v.x, sj.v.z), ux = sj.v.x / vh, uz = sj.v.z / vh, dx = jack.p.x - sj.p.x, dz = jack.p.z - sj.p.z, side = (ux * dz - uz * dx) / (BR + JR), first = !sj.jk; sj.jk = true;
+    if (first && Math.abs(side) < .65 && ux * dx + uz * dz > 0 && (!sj.land || Math.hypot(sj.land.x - jack.p.x, sj.land.z - jack.p.z) < .11)) { // plein fer : noyé
+      const a0 = side * .7, c = Math.cos(a0), q = Math.sin(a0); drive(jack, ux * c - uz * q, uz * c + ux * q, Math.max(7.5, vh * .95), true); slow = .55; puff(jack.p.x, jack.p.z, 5); sj.v.x *= .55; sj.v.z *= .55; return;
+    }
+  }
   const jk = a.team < 0 ? a : b.team < 0 ? b : null, was = jk && Math.hypot(jk.v.x, jk.v.z);
   const j = rel * (jk ? KNOCK.give : 1.82) / (1 / a.m + 1 / b.m);
   a.v.addScaledVector(n, -j / a.m); b.v.addScaledVector(n, j / b.m); if (retro) retro.v.multiplyScalar(TIR.retro);
@@ -178,6 +189,9 @@ function touch(a, b) {
     const v = Math.hypot(jk.v.x, jk.v.z), lim = Math.max(was, KNOCK.max * Math.tanh(v / KNOCK.max)); jk.knocked = true;
     if (v > lim) { jk.v.x *= lim / v; jk.v.z *= lim / v; } jk.v.y = Math.min(jk.v.y, .8);
   }
+}
+function drive(jk, dx, dz, sp, noye) { // élan donné au cochonnet par un vrai tir : noye = plein fer, il file hors du terrain
+  const d = Math.hypot(dx, dz) || 1; if (Math.hypot(jk.v.x, jk.v.z) > sp) return; jk.v.set(dx / d * sp, noye ? .9 : .5, dz / d * sp); jk.air = jk.on = jk.knocked = true; jk.noye = jk.noye || !!noye; jk.tire = true; jk.spin = 0;
 }
 const QX = new THREE.Quaternion(), AX = V(1, 0, 0);
 function physics(dt) {
@@ -217,7 +231,7 @@ const deal = () => { const n = game.train ? 1 : PER[game.fmt]; game.hand = [0, 1
 const roleOf = i => game.role[i] || 'm';
 const count = () => { game.left = game.hand.map(h => h.reduce((a, b) => a + b, 0)); };
 
-function clear() { run++; waiters = []; all().forEach(drop); balls = []; jack = shot = target = null; dents.forEach(d => d.visible = false); Object.values(people).forEach(r => r.visible = false); hand.visible = false; near = false; slow = 0; hush(); charge = -1; drag = null; tossing = fast = false; pass = null; $('mates').hidden = $('keep').hidden = true; phase = 'idle'; }
+function clear() { run++; waiters = []; all().forEach(drop); balls = []; jack = shot = target = null; dents.forEach(d => d.visible = false); Object.values(people).forEach(r => r.visible = false); hand.visible = false; near = false; slow = 0; hush(); charge = -1; drag = null; tossing = fast = false; pass = null; $('mates').hidden = $('keep').hidden = $('noyer').hidden = true; phase = 'idle'; }
 function hudScore() {
   giftUI();
   $('sme').textContent = game.train ? game.st.carreau : game.s[0]; $('sop').textContent = game.train ? game.st.palet : game.s[1];
@@ -318,7 +332,7 @@ async function myThrow() {
   $('foot').hidden = $('gauge').hidden = !mine; $('hint').hidden = opt.seen || !mine; $('fill').style.height = 0; keyAim = 0; tell();
   const g = ground(); $('keep').hidden = game.train || g.w !== 0 || game.left[1] > 0; $('keep').textContent = `Garder ${g.pts > 1 ? `les ${g.pts} points` : 'le point'}`; // plus de boule en face : on peut s'arrêter là
   let led = false; await until(() => { if (phase === 'aim') led = holder() === 1; return phase === 'fly' || pass; });
-  if (pass) { drag = null; charge = -1; near = false; phase = 'idle'; $('foot').hidden = $('gauge').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = true; return pass; }
+  if (pass) { drag = null; charge = -1; near = false; phase = 'idle'; $('foot').hidden = $('gauge').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = $('noyer').hidden = true; return pass; }
   const b = shot, k = b.mode === 'tir'; await after(b, 0, true);
   game.mood = null; if (game.me !== null) game.luck[game.me] = k ? cleared(b, 0) : !b.dead && !jack.dead && (dist(b) < .35 || holder() === 0 && led);
 }
@@ -329,14 +343,14 @@ function mates() { // pour chaque partenaire : pointer ou tirer, au choix, sans 
     const b = document.createElement('button'), s = document.createElement('small'), verb = md === 'tir' ? 'tire' : 'pointe';
     b.textContent = nameOf(0, i); s.textContent = verb; b.append(s); b.id = `mate${i}${md}`; b.setAttribute('aria-label', `${nameOf(0, i)} ${verb}`);
     b.disabled = md === 'tir' && !foe(); b.className = roleOf(i) === need && (md === 'tir') === (need === 't') ? 'sug' : ''; // conseil : le spécialiste de la situation
-    b.onclick = () => { audio(); if ((phase === 'aim' || phase === 'order') && !tossing) pass = { i, md, t: target && target.team === 1 ? target : null }; }; out.push(b);
+    b.onclick = () => { audio(); if ((phase === 'aim' || phase === 'order') && !tossing) pass = { i, md, t: mode === 'tir' && target === jack || target && target.team === 1 ? target : null }; }; out.push(b);
   } });
   el.replaceChildren(...out);
 }
 function tell() {
   giftUI(); if (phase !== 'aim' && phase !== 'order' || tossing) return;
   mates(); if (phase === 'order') { status('À quel partenaire de jouer ?'); return; }
-  if (mode === 'tir') { status(target && target !== jack ? (target.team === 1 ? 'Visez la boule cuivrée' : 'Attention, boule de votre camp') + `, à ${(-target.p.z).toFixed(1).replace('.', ',')} m` : 'Aucune boule à tirer, visez le cochonnet'); return; }
+  if (mode === 'tir') { status(target && target !== jack ? (target.team === 1 ? 'Visez la boule cuivrée' : 'Attention, boule de votre camp') + `, à ${(-target.p.z).toFixed(1).replace('.', ',')} m` : foe() ? `Visez le cochonnet, à ${(-jack.p.z).toFixed(1).replace('.', ',')} m` : 'Aucune boule à tirer, visez le cochonnet'); return; }
   const h = holder(); status(h === null ? game.vide && game.last === 0 ? 'Terrain vide, rejouez' : game.fmt > 1 ? 'À vous ou à un partenaire' : 'À vous de pointer' : h ? (game.train ? `Boule cuivrée à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`);
 }
 function pick() { const l = jack ? live(1)[0] : null; target = l || jack; }
@@ -356,7 +370,7 @@ function shoot(power, X) { // power 0..1 ; X : endroit visé par le doigt, en m�
   b.end = { x: clamp(from.x + Math.sin(yaw) * D, -2, 2), z: clamp(from.z - Math.cos(yaw) * D, -12.4, -2) };
   $('last').hidden = false; $('last').style.bottom = $('fill').style.height = power * 100 + '%';
   held.visible = false; handGo = 0; if (!tossing) { game.hand[0][0]--; count(); if (mode === 'tir') game.st.tir++; hudScore(); }
-  $('foot').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = true; status(''); near = false; if (!opt.seen) { opt.seen = true; keep(); }
+  $('foot').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = $('noyer').hidden = true; status(''); near = false; if (!opt.seen) { opt.seen = true; keep(); }
   look('follow'); phase = 'fly'; giftUI();
 }
 
@@ -393,7 +407,8 @@ function myGift() { // mêmes conditions que edge() ; f : part de l'erreur de di
   if (c.key === 'fantasque') { const k = `${game.mene}/${left}/${game.s}`; if (!game.mood || game.mood.k !== k) game.mood = { k, on: Math.random() < .5 }; return game.mood.on ? g(.45, 'Géniale : plus précise') : g(1.6, 'Distraite : moins précise'); }
   return null;
 }
-const giftUI = () => { gift = phase === 'aim' && !tossing ? myGift() : null; $('serre').hidden = !gift; if (gift) $('serre').textContent = gift.t; };
+const drownUI = () => { const on = phase === 'aim' && !tossing && mode === 'tir' && !!jack && !!foe(); $('noyer').hidden = !on; if (on) $('noyer').textContent = target === jack ? 'Viser la boule' : 'Noyer le cochonnet'; };
+const giftUI = () => { drownUI(); gift = phase === 'aim' && !tossing ? myGift() : null; $('serre').hidden = !gift; if (gift) $('serre').textContent = gift.t; };
 function edge(team, i, k, t) { // imprécision du lancer (1 = moyenne, plus petit = plus précis) et atout utilisé
   const id = castOf(team, i), c = CHARS[id], left = game.hand[team][i], led = holder() === 1 - team; let m = 1.9 - .15 * (k ? c.tir : c.point), on = 1;
   if (c.key === 'premiere' && left === PER[game.fmt] || c.key === 'derniere' && left === 1) on = .5;
@@ -435,12 +450,17 @@ async function after(b, team, me) { // attendre l'arrêt puis commenter le lance
     if (h && h.t.team === team) say(me ? 'Aïe, votre boule !' : team ? 'Oh, leur boule !' : 'Aïe, notre boule !', sub);
     else if (h && h.kind !== 'touche') say(h.kind === 'carreau' ? 'Carreau !' : 'Palet !', h.kind === 'carreau' ? 'La boule prend la place, plein fer' : sub, true);
     else if (h) say('Touché !', sub);
+    else if (b.jk) say('Cochonnet touché', sub);
     else if (b.mode === 'tir') say('Trou !', 'La boule n’a rien touché');
     else if (b.dead) say('Hors du terrain', sub);
     else if (d < BR + JR + .03) say('Biberon !', 'Collée au cochonnet', true);
     else if (d < .3) say('Bien pointé !', sub);
     else if (now === team && had !== null && had !== team) say('Point repris', sub);
     else say(`À ${fmt(d)}`, game.train ? 'du cochonnet' : sub);
+  }
+  else { // cochonnet sorti : la mène s'arrête, avec les points des boules encore en main si une seule équipe en a
+    const [n, e] = game.left, p = Math.max(n, e), pts = p + (p > 1 ? ' points' : ' point');
+    say('Cochonnet noyé !', game.train ? '' : n && e ? 'Les deux équipes ont encore des boules : mène nulle' : n ? `Il ${game.fmt > 1 ? 'nous' : 'vous'} reste ${n > 1 ? n + ' boules' : 'une boule'} : ${pts} pour ${game.fmt > 1 ? 'nous' : 'vous'}` : e ? `Il leur reste ${e > 1 ? e + ' boules' : 'une boule'} : ${pts}` : 'Plus de boules en main : mène nulle', true); await wait(1.2);
   }
   await wait(h ? 2.1 : 1.6); hush(); shot = null; phase = 'idle';
 }
@@ -519,9 +539,9 @@ const done = e => {
   drag = null; shoot(powerOf(f.up), X);
 };
 cv.addEventListener('pointerup', done); cv.addEventListener('pointercancel', done);
-function tap(x, y) { // toucher une boule pour la choisir comme cible
+function tap(x, y) { // toucher une boule ou le cochonnet pour le choisir comme cible
   if (tossing) return;
-  let b = null, m = 46; for (const q of live()) { const s = toScreen(q.p), d = Math.hypot(s.x - x, s.y - y); if (d < m) { m = d; b = q; } }
+  let b = null, m = 46; for (const q of foe() ? [jack, ...live()] : live()) { const s = toScreen(q.p), d = Math.hypot(s.x - x, s.y - y); if (d < m) { m = d; b = q; } }
   if (b) { target = b; setMode('tir'); }
 }
 addEventListener('keydown', e => {
@@ -533,6 +553,7 @@ addEventListener('keyup', e => { if (e.key === ' ' && charge >= 0 && phase === '
 
 // ---------- Commandes ----------
 for (const m of ['point', 'tir']) $(m).onclick = () => { audio(); if (phase === 'aim') { if (m === 'tir' && !(target && target.team === 1 && !target.dead)) pick(); near = false; setMode(m); } $(m).blur(); };
+$('noyer').onclick = () => { audio(); if (phase === 'aim' && !tossing) { if (target === jack) pick(); else target = jack; setMode('tir'); } $('noyer').blur(); };
 $('keep').onclick = () => { audio(); if ((phase === 'aim' || phase === 'order') && !tossing) pass = { keep: true }; };
 $('map').onclick = () => { near = !near; $('map').blur(); };
 $('menu').onclick = () => { clear(); look('home'); show('home'); };
