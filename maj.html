@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Pétanque, mise à jour</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;text-align:center;background:#174f9c;color:#fff;font:600 20px/1.4 system-ui,sans-serif;padding:24px;box-sizing:border-box}a{display:inline-block;margin-top:18px;padding:16px 26px;border-radius:10px;background:#ffc928;color:#12233f;text-decoration:none}</style></head>
+<body><main><p id="t">Mise à jour du jeu…</p><a id="a" href="./" hidden>Ouvrir le jeu</a></main>
+<script>
+(async () => { // efface la copie gardée sur le téléphone (jamais les réglages ni la partie) et la reprend sur internet
+  const t = document.getElementById('t'), a = document.getElementById('a');
+  try {
+    await fetch('sw.js?' + Date.now(), { cache: 'no-store' }).then(r => { if (!r.ok) throw 0; });
+    if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope === new URL('./', location.href).href) await r.unregister();
+    if (window.caches) for (const k of await caches.keys()) if (k.startsWith('petanque-')) await caches.delete(k);
+    for (const f of ['./', 'index.html', 'game.js', 'cast.js', 'scene.js', 'garden.js', 'son.js', 'maj.js']) await fetch(f, { cache: 'reload' });
+    t.textContent = 'C’est fait, le jeu est à jour.';
+  } catch (e) { t.textContent = 'Pas de connexion internet. Réessayez plus tard.'; }
+  a.hidden = false;
+})();
+</script></body></html>

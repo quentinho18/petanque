@@ -133,6 +133,7 @@ article.moi{border-color:var(--sun)}.moi .ch [aria-pressed=true]{background:var(
 @media(min-width:760px){#mates{width:140px;right:max(12px,calc(50% - 380px))}#gauge{left:calc(50% - 360px)}#score b{font-size:34px}.mode{width:132px}}
 @media(max-height:560px){#gauge{bottom:142px;height:30%}#say{top:14%}#home{padding-top:14px;gap:12px}h1{font-size:44px}#status{bottom:44%}}
 @media(prefers-reduced-motion:reduce){#hint svg{animation:none}#say{transition:none}}
+#ver{position:absolute;z-index:3;top:0;left:50%;transform:translateX(-50%);min-height:44px;padding:0 14px;background:none;color:#fff;font:700 13px/1 Figtree,sans-serif;text-shadow:0 1px 4px #10233c,0 0 2px #10233c;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -166,6 +167,7 @@ article.moi{border-color:var(--sun)}.moi .ch [aria-pressed=true]{background:var(
   <div id="say"><b></b><span></span></div>
 </div>
 
+<button id="ver" data-v="5">Version 5</button>
 <div id="home" hidden>
   <h1>Pétanque<small id="where">sur la place du village</small></h1>
   <div class="panel sign" id="main">
@@ -219,6 +221,6 @@ article.moi{border-color:var(--sun)}.moi .ch [aria-pressed=true]{background:var(
 <script src="scene.js"></script>
 <script src="garden.js"></script>
 <script src="game.js"></script>
-<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");</script>
+<script src="maj.js"></script>
 </body>
 </html>
