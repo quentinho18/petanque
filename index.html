@@ -133,6 +133,14 @@ article.moi{border-color:var(--sun)}.moi .ch [aria-pressed=true]{background:var(
 #cards footer button{border-radius:10px;padding:0 13px;background:#ffffff26;color:#fff;white-space:nowrap}
 #cards footer .go{flex:1;margin:0;padding:0 6px;min-height:50px;background:var(--sun);color:var(--ink);font-size:15px;white-space:normal}
 #cards footer .go:disabled{background:#c9ccd2;font:700 15px/1.1 Figtree,sans-serif}
+#tour{position:absolute;left:50%;bottom:max(14px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(440px,calc(100% - 24px))}
+#tour h2{margin:-8px 0 2px;padding:8px 0 4px;font:400 28px/1.1 "Bowlby One",Figtree,sans-serif;white-space:pre;overflow:hidden;text-overflow:ellipsis}#tour p{font-weight:500;margin-bottom:14px}
+#score.duo>span{max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+label{display:block;font-weight:700;margin:0 0 5px}
+.nom{display:block;width:100%;height:48px;margin:0 0 14px;padding:0 14px;border:0;border-radius:8px;background:#fff;color:var(--ink);font:700 18px/1 Figtree,sans-serif;user-select:text;-webkit-user-select:text}
+.nom:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.quad .ch{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}.ch button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#end p{white-space:pre-line}
 #end{justify-content:center;background:#0d1c3059}
 #end h2{margin:0 0 6px;font:400 34px/1.05 "Bowlby One",Figtree,sans-serif}
 #end p{font-weight:500;margin-bottom:16px}
@@ -172,18 +180,21 @@ article.moi{border-color:var(--sun)}.moi .ch [aria-pressed=true]{background:var(
     <button class="mode" id="point" aria-pressed="true"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 31Q30 -18 52 31" stroke-dasharray="1 5.5"/><path d="M2 34h72" opacity=".35"/><circle cx="57" cy="29" r="4.5" fill="currentColor"/><circle cx="69" cy="31" r="1.8" fill="#d8432b" stroke="#d8432b"/></svg>Pointer<small>en cloche</small></button>
     <button class="mode" id="tir" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 14Q32 10 52 23"/><path d="M4 21h14M8 27h16" opacity=".5"/><path d="M2 34h72" opacity=".35"/><circle cx="56" cy="26" r="4.5" fill="currentColor"/><circle cx="67" cy="29" r="4.5" fill="#c9713f" stroke="#c9713f"/></svg>Tirer<small>tendu et fort</small></button>
   </div>
+  <div id="tour" class="panel sign" role="status" hidden><h2></h2><p></p><button class="go" id="ready">Je suis prêt</button></div>
   <div id="film" aria-hidden="true"><i></i><i></i><b>Boule de match</b></div>
   <div id="say"><b></b><span></span></div>
 </div>
 
-<button id="ver" data-v="10">Version 10</button>
+<button id="ver" data-v="11">Version 11</button>
 <div id="home" hidden>
   <h1>Pétanque<small id="where">sur la place du village</small></h1>
   <div class="panel sign" id="main">
     <p>Formule</p>
     <div class="seg" id="fmt"><button data-v="1">Tête-à-tête<small>1 contre 1</small></button><button data-v="2">Doublette<small>2 contre 2</small></button><button data-v="3">Triplette<small>3 contre 3</small></button></div>
-    <p>Niveau de l’ordinateur</p>
-    <div class="seg" id="lvl"><button data-v="0">Débutant</button><button data-v="1">Habitué</button><button data-v="2">Champion</button></div>
+    <p>Contre</p>
+    <div class="seg" id="duo"><button data-v="0">L’ordinateur</button><button data-v="1">Un ami, à côté</button></div>
+    <div id="lvlw"><p id="lvlt">Niveau de l’ordinateur</p>
+    <div class="seg" id="lvl"><button data-v="0">Débutant</button><button data-v="1">Habitué</button><button data-v="2">Champion</button></div></div>
     <p>Partie en</p>
     <div class="seg" id="to"><button data-v="7">7 points</button><button data-v="13">13 points</button></div>
     <button class="go" id="resume" hidden>Reprendre</button>
@@ -203,6 +214,13 @@ article.moi{border-color:var(--sun)}.moi .ch [aria-pressed=true]{background:var(
     <div class="seg" id="aid"><button data-v="1">Avec</button><button data-v="0">Sans</button></div>
     <button class="go" id="back2">C’est bon</button>
   </div>
+  <div class="panel sign" id="pair" hidden>
+    <p class="note" id="pairt"></p>
+    <label for="n1">Boules argentées</label><input class="nom" id="n1" maxlength="10" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+    <label for="n2">Boules cuivrées</label><input class="nom" id="n2" maxlength="10" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+    <button class="go" id="pairgo">Commencer</button>
+    <div class="two"><button class="alt" id="back4">Retour</button><button class="alt" id="pairc">Personnages</button></div>
+  </div>
   <div class="panel sign" id="crew" hidden>
     <p>Qui pointe ?</p>
     <div class="seg" id="pt"></div>
@@ -215,7 +233,7 @@ article.moi{border-color:var(--sun)}.moi .ch [aria-pressed=true]{background:var(
 </div>
 
 <div id="cards" hidden>
-  <header><div><h2>Votre équipe</h2><div class="team" id="us"></div></div><div><h2>En face</h2><div class="team" id="themt"></div></div></header>
+  <header><div><h2 id="ust">Votre équipe</h2><div class="team" id="us"></div></div><div><h2 id="themh">En face</h2><div class="team" id="themt"></div></div></header>
   <div id="list"></div>
   <footer><div><button id="dice">Tout au hasard</button><button id="dicevs">Adversaires au hasard</button></div><div><button id="back3">Retour</button><button id="clear">Tout effacer</button><button class="go" id="next">Continuer</button></div></footer>
 </div>
