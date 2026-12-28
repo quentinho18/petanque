@@ -160,9 +160,9 @@ function touch(a, b) {
     const fer = !s.land, near = fer || Math.hypot(s.land.x - t.p.x, s.land.z - t.p.z) < .2; // carreau : plein fer obligatoire ; palet : un rebond juste devant passe
     s.hit = { t, q: q0, fer, x: t.p.x, z: t.p.z, kind: fer && q0 < TIR.carreau * tol ? 'carreau' : near && (fer ? q0 : off + .12) < TIR.palet * tol ? 'palet' : 'touche' };
     slow = .55; puff(t.p.x, t.p.z, 5);
-    if (jack && !jack.dead) { // boule collée au cochonnet et prise de face : le choc passe à travers, le cochonnet part très loin
-      const jx = jack.p.x - t.p.x, jz = jack.p.z - t.p.z, jd = Math.hypot(jx, jz), gap = jd - BR - JR, face = (jx * ux + jz * uz) / jd, near = clamp(1 - (gap - .03) / .17, 0, 1);
-      if (near > 0 && face > .5) drive(jack, jx + ux * jd, jz + uz * jd, vh * face * near * (s.hit.kind === 'carreau' ? .8 : s.hit.kind === 'palet' ? .68 : .72 * Math.max(0, 1 - off)));
+    if (jack && !jack.dead && s.hit.kind !== 'touche') { // boule collée au cochonnet et bien tirée de face : le choc passe à travers, le cochonnet part loin, sans sortir à chaque fois
+      const jx = jack.p.x - t.p.x, jz = jack.p.z - t.p.z, jd = Math.hypot(jx, jz), gap = jd - BR - JR, face = (jx * ux + jz * uz) / jd, near = clamp(1 - (gap - .02) / .05, 0, 1);
+      if (near > 0 && face > .85) drive(jack, jx + ux * jd, jz + uz * jd, face * near * (s.hit.kind === 'carreau' ? 5 : 4.2));
     }
     if (s.hit.kind !== 'touche') {
       // La boule frappée part, la tireuse prend sa place (carreau) ou s'arrête tout près (palet)
@@ -174,10 +174,10 @@ function touch(a, b) {
     }
     retro = s;
   }
-  const sj = shot && shot.mode === 'tir' && !shot.hit && (a === shot && b === jack || b === shot && a === jack) ? shot : null;
-  if (sj) { // tir sur le cochonnet
+  const sj = shot && shot.vise && !shot.hit && (a === shot && b === jack || b === shot && a === jack) ? shot : null;
+  if (sj) { // seulement si le tireur visait le cochonnet : un tir raté qui lui tombe dessus le déplace, sans plus
     const vh = Math.hypot(sj.v.x, sj.v.z), ux = sj.v.x / vh, uz = sj.v.z / vh, dx = jack.p.x - sj.p.x, dz = jack.p.z - sj.p.z, side = (ux * dz - uz * dx) / (BR + JR), first = !sj.jk; sj.jk = true;
-    if (first && Math.abs(side) < .65 && ux * dx + uz * dz > 0 && (!sj.land || Math.hypot(sj.land.x - jack.p.x, sj.land.z - jack.p.z) < .11)) { // plein fer : noyé
+    if (first && Math.abs(side) < .6 && ux * dx + uz * dz > 0 && (!sj.land || Math.hypot(sj.land.x - jack.p.x, sj.land.z - jack.p.z) < .11)) { // plein fer : noyé
       const a0 = side * .7, c = Math.cos(a0), q = Math.sin(a0); drive(jack, ux * c - uz * q, uz * c + ux * q, Math.max(7.5, vh * .95), true); slow = .55; puff(jack.p.x, jack.p.z, 5); sj.v.x *= .55; sj.v.z *= .55; return;
     }
   }
@@ -366,7 +366,7 @@ function shoot(power, X) { // power 0..1 ; X : endroit visé par le doigt, en m�
   const t = aimAt(), from = held.getWorldPosition(V(0, 0, 0)); from.y = clamp(from.y, .75, 1.35); from.x = clamp(from.x, -.2, .2); from.z = clamp(from.z, -1.3, -.6);
   const yaw = Math.atan2(X - from.x, from.z - t.p.z), Dt = Math.hypot(t.p.x - from.x, from.z - t.p.z), md = tossing ? 'point' : mode, G = tossing ? null : gift;
   let D = lerp(DMIN, DMAX, power) + from.z; if (!tossing) D = Dt + (D - Dt) * (opt.aid ? md === 'tir' ? .5 : .7 : 1) * (G ? G.f : 1); if (G && G.max) D = clamp(D, Dt - G.max, Dt + G.max); D = Math.max(1.6, D); // l'aide ne touche que la distance
-  const b = tossing ? jack = mk(-1, 0, 0, JR) : mk(0, 0, 0); if (!tossing) balls.push(b); shot = b; launch(b, from, yaw, D, md, G && G.hop ? G.hop < .24 ? 1.12 : .95 : undefined); b.lynx = !!(G && G.lynx);
+  const b = tossing ? jack = mk(-1, 0, 0, JR) : mk(0, 0, 0); if (!tossing) balls.push(b); shot = b; launch(b, from, yaw, D, md, G && G.hop ? G.hop < .24 ? 1.12 : .95 : undefined); b.lynx = !!(G && G.lynx); b.vise = !tossing && md === 'tir' && t === jack;
   b.end = { x: clamp(from.x + Math.sin(yaw) * D, -2, 2), z: clamp(from.z - Math.cos(yaw) * D, -12.4, -2) };
   $('last').hidden = false; $('last').style.bottom = $('fill').style.height = power * 100 + '%';
   held.visible = false; handGo = 0; if (!tossing) { game.hand[0][0]--; count(); if (mode === 'tir') game.st.tir++; hudScore(); }
@@ -431,14 +431,14 @@ async function aiThrow(team, ask) { // ask : consigne du joueur { i, md, t } ; s
   }
   const k = md === 'tir' ? 1 : 0, t = k ? ask && ask.t && !ask.t.dead ? ask.t : foe || jack : jack, E = edge(team, i, k, t), held0 = holder();
   const from = await swing(team, i, md, `${nameOf(team, i)} ${k ? 'tire' : 'pointe'}${E.show ? '\n' + E.show : ''}`);
-  const dx = t.p.x - from.x, dz = from.z - t.p.z, Dt = Math.hypot(dx, dz), b = mk(team, 0, 0); balls.push(b); shot = b; b.end = { x: t.p.x, z: t.p.z }; b.lynx = E.lynx;
+  const dx = t.p.x - from.x, dz = from.z - t.p.z, Dt = Math.hypot(dx, dz), b = mk(team, 0, 0); balls.push(b); shot = b; b.end = { x: t.p.x, z: t.p.z }; b.lynx = E.lynx; b.vise = !!k && !!ask && t === jack;
   launch(b, from, Math.atan2(dx, dz) + E.noise() * E.m * (k ? L.ta : L.pa), Math.max(2, Dt + E.m * E.noise() * (k ? L.tl : L.pl) + (E.hop ? .02 : k ? 0 : -.08)), md, E.hop ? (E.hop < .24 ? 1.12 : .95) : undefined); // à la sautée : en cloche, par-dessus la boule de devant
   game.hand[team][i]--; count(); hudScore(); look('watch'); follow(); await after(b, team, false); actor.visible = fast = false;
   game.luck[castOf(team, i)] = k ? cleared(b, team) : !b.dead && !jack.dead && (dist(b) < .35 || holder() === team && held0 === 1 - team);
 }
 
 async function after(b, team, me) { // attendre l'arrêt puis commenter le lancer
-  const before = balls.length > 1 ? live().filter(q => q !== b)[0] : null, had = before ? before.team : null, t0 = clock; let told = false;
+  const before = balls.length > 1 ? live().filter(q => q !== b)[0] : null, had = before ? before.team : null, t0 = clock, j0 = jack.p.clone(); let told = false;
   await until(() => {
     if (!told && b.hit && b.hit.kind !== 'touche' && clock > t0 + .1) { told = true; if (b.hit.t.team !== team) { say(b.hit.kind === 'carreau' ? 'Carreau !' : 'Palet !', '', true); if (me) { game.st[b.hit.kind]++; hudScore(); } } }
     return still() && clock > t0 + .5;
@@ -450,7 +450,7 @@ async function after(b, team, me) { // attendre l'arrêt puis commenter le lance
     if (h && h.t.team === team) say(me ? 'Aïe, votre boule !' : team ? 'Oh, leur boule !' : 'Aïe, notre boule !', sub);
     else if (h && h.kind !== 'touche') say(h.kind === 'carreau' ? 'Carreau !' : 'Palet !', h.kind === 'carreau' ? 'La boule prend la place, plein fer' : sub, true);
     else if (h) say('Touché !', sub);
-    else if (b.jk) say('Cochonnet touché', sub);
+    else if (b.mode === 'tir' && jack.p.distanceTo(j0) > .01) say('Cochonnet touché', sub);
     else if (b.mode === 'tir') say('Trou !', 'La boule n’a rien touché');
     else if (b.dead) say('Hors du terrain', sub);
     else if (d < BR + JR + .03) say('Biberon !', 'Collée au cochonnet', true);
@@ -539,9 +539,9 @@ const done = e => {
   drag = null; shoot(powerOf(f.up), X);
 };
 cv.addEventListener('pointerup', done); cv.addEventListener('pointercancel', done);
-function tap(x, y) { // toucher une boule ou le cochonnet pour le choisir comme cible
+function tap(x, y) { // toucher une boule pour la choisir comme cible ; le cochonnet se vise avec son bouton
   if (tossing) return;
-  let b = null, m = 46; for (const q of foe() ? [jack, ...live()] : live()) { const s = toScreen(q.p), d = Math.hypot(s.x - x, s.y - y); if (d < m) { m = d; b = q; } }
+  let b = null, m = 46; for (const q of live()) { const s = toScreen(q.p), d = Math.hypot(s.x - x, s.y - y); if (d < m) { m = d; b = q; } }
   if (b) { target = b; setMode('tir'); }
 }
 addEventListener('keydown', e => {
