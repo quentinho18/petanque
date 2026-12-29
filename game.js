@@ -440,13 +440,13 @@ function setMode(m) {
 const aimAt = () => !jack ? { p: V(0, 0, -8), r: JR } : mode === 'tir' && target ? target : jack; // repère de distance, jamais de direction
 const gaugeAt = d => clamp((d - DMIN) / (DMAX - DMIN), 0, 1);
 
-function shoot(power, X) { // power 0..1 ; X : endroit visé par le doigt, en mètres à gauche (-) ou à droite (+), à la profondeur de la cible
+function shoot(power, X) { // power 0..1, un peu plus pour une cible au fond ; X : endroit visé par le doigt, en mètres à gauche (-) ou à droite (+), à la profondeur de la cible
   const t = aimAt(), from = held.getWorldPosition(V(0, 0, 0)); from.y = clamp(from.y, .75, 1.35); from.x = clamp(from.x, -.2, .2); from.z = clamp(from.z, -1.3, -.6);
   const yaw = Math.atan2(X - from.x, from.z - t.p.z), Dt = Math.hypot(t.p.x - from.x, from.z - t.p.z), md = tossing ? 'point' : mode, G = tossing ? null : gift;
   let D = lerp(DMIN, DMAX, power) + from.z; if (!tossing) D = Dt + (D - Dt) * (opt.aid ? md === 'tir' ? .5 : .7 : 1) * (G ? G.f : 1); if (G && G.max) D = clamp(D, Dt - G.max, Dt + G.max); D = Math.max(1.6, D); // l'aide ne touche que la distance
   const win = !tossing && decisive(TM, md, t), b = tossing ? jack = mk(-1, 0, 0, JR) : mk(TM, 0, 0); if (!tossing) balls.push(b); shot = b; launch(b, from, yaw, D, md, G && G.hop ? G.hop < .24 ? 1.12 : .95 : undefined); b.lynx = !!(G && G.lynx); b.vise = !tossing && md === 'tir' && t === jack;
   b.end = { x: clamp(from.x + Math.sin(yaw) * D, -2, 2), z: clamp(from.z - Math.cos(yaw) * D, -12.4, -2) }; if (game.net) sendShot(b, t);
-  $('last').hidden = false; $('last').style.bottom = $('fill').style.height = power * 100 + '%';
+  $('last').hidden = false; $('last').style.bottom = $('fill').style.height = Math.min(1, power) * 100 + '%';
   held.visible = false; handGo = 0; if (!tossing) { game.hand[TM][0]--; count(); if (mode === 'tir') stOf(TM).tir++; hudScore(); }
   $('foot').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = $('noyer').hidden = true; status(''); near = false; if (!opt.seen) { opt.seen = true; keep(); }
   look('follow'); phase = 'fly'; giftUI(); if (win) filmer(b, t);
@@ -627,11 +627,15 @@ function flick() { // force : vitesse du doigt vers le haut (px/ms) ; direction 
   return { up: best, dx: h[n][0] - h[low][0], dy: h[low][1] - h[n][1] };
 }
 const MID = [3, 2.1, 1.25]; // vitesse du doigt (px/ms) qui envoie à mi-jauge, selon la sensibilité faible, moyenne, forte
-const powerOf = v => clamp(.5 + Math.log(Math.max(v, .01) / MID[opt.sens]) / Math.log(16), 0, 1);
+const swipe = v => .5 + Math.log(Math.max(v, .01) / MID[opt.sens]) / Math.log(16);
+function elan() { // cible au-delà de 8,60 m : le même geste porte plus loin, pour qu'elle reste à portée du doigt ; en deçà, rien ne change
+  if (tossing || !jack) return 0; const t = aimAt().p, p = (Math.hypot(t.x, t.z) - DMIN) / (DMAX - DMIN); return Math.max(0, (p - .62) * .8, p > .62 ? p - swipe(4.2) : 0);
+}
+const powerOf = v => clamp(swipe(v) + elan(), 0, 1.15); // au-delà de 1 : de quoi atteindre le fond du terrain
 cv.addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id) return;
   for (const q of e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e]) drag.h.push([q.clientX, q.clientY, q.timeStamp]);
-  drag.x = e.clientX; drag.y = e.clientY; const f = flick(); $('fill').style.height = powerOf(f.up) * 100 + '%';
+  drag.x = e.clientX; drag.y = e.clientY; const f = flick(); $('fill').style.height = Math.min(1, powerOf(f.up)) * 100 + '%';
 });
 const done = e => {
   if (!drag || e.pointerId !== drag.id) return; drag.h.push([e.clientX, e.clientY, e.timeStamp]);
