@@ -136,6 +136,10 @@ article.moi{border-color:var(--sun)}.moi .ch [aria-pressed=true]{background:var(
 #tour{position:absolute;left:50%;bottom:max(14px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(440px,calc(100% - 24px))}
 #tour h2{margin:-8px 0 2px;padding:8px 0 4px;font:400 28px/1.1 "Bowlby One",Figtree,sans-serif;white-space:pre;overflow:hidden;text-overflow:ellipsis}#tour p{font-weight:500;margin-bottom:14px}
 #score.duo>span{max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ou{text-align:center;margin:16px 0 10px!important}.cd{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:8px}.cd .nom{margin:0;text-transform:uppercase;letter-spacing:.12em}.cd button{border-radius:8px;background:#fff;color:var(--deep)}
+#loinm{margin:12px 0 0}#lecode{font:400 58px/1 "Bowlby One",Figtree,sans-serif;letter-spacing:.08em;text-align:center;color:var(--sun);margin:14px 0 18px;user-select:text;-webkit-user-select:text}
+#lien{position:absolute;inset:0;display:grid;place-items:center;padding:16px;background:#0d1c30b3}
+button:disabled{opacity:.6;cursor:default}
 label{display:block;font-weight:700;margin:0 0 5px}
 .nom{display:block;width:100%;height:48px;margin:0 0 14px;padding:0 14px;border:0;border-radius:8px;background:#fff;color:var(--ink);font:700 18px/1 Figtree,sans-serif;user-select:text;-webkit-user-select:text}
 .nom:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
@@ -185,14 +189,14 @@ label{display:block;font-weight:700;margin:0 0 5px}
   <div id="say"><b></b><span></span></div>
 </div>
 
-<button id="ver" data-v="11">Version 11</button>
+<button id="ver" data-v="12">Version 12</button>
 <div id="home" hidden>
   <h1>Pétanque<small id="where">sur la place du village</small></h1>
   <div class="panel sign" id="main">
-    <p>Formule</p>
-    <div class="seg" id="fmt"><button data-v="1">Tête-à-tête<small>1 contre 1</small></button><button data-v="2">Doublette<small>2 contre 2</small></button><button data-v="3">Triplette<small>3 contre 3</small></button></div>
+    <div id="fmtw"><p>Formule</p>
+    <div class="seg" id="fmt"><button data-v="1">Tête-à-tête<small>1 contre 1</small></button><button data-v="2">Doublette<small>2 contre 2</small></button><button data-v="3">Triplette<small>3 contre 3</small></button></div></div>
     <p>Contre</p>
-    <div class="seg" id="duo"><button data-v="0">L’ordinateur</button><button data-v="1">Un ami, à côté</button></div>
+    <div class="seg" id="duo"><button data-v="0">Ordinateur</button><button data-v="1">Côte à côte</button><button data-v="2" id="loinb">À distance</button></div>
     <div id="lvlw"><p id="lvlt">Niveau de l’ordinateur</p>
     <div class="seg" id="lvl"><button data-v="0">Débutant</button><button data-v="1">Habitué</button><button data-v="2">Champion</button></div></div>
     <p>Partie en</p>
@@ -221,6 +225,17 @@ label{display:block;font-weight:700;margin:0 0 5px}
     <button class="go" id="pairgo">Commencer</button>
     <div class="two"><button class="alt" id="back4">Retour</button><button class="alt" id="pairc">Personnages</button></div>
   </div>
+  <div class="panel sign" id="loin" hidden>
+    <div id="porte">
+      <label for="nl">Votre prénom</label><input class="nom" id="nl" maxlength="10" placeholder="Joueur" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+      <button class="go" id="creer">Créer une partie</button>
+      <p class="ou">ou rejoindre celle de l’autre</p>
+      <div class="cd"><input class="nom" id="code" maxlength="4" placeholder="Code" aria-label="Code de la partie" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done"><button id="entrer">Rejoindre</button></div>
+    </div>
+    <div id="salle" hidden><p class="note">Donnez ce code à votre adversaire. La partie commence dès qu’il l’a entré.</p><div id="lecode"></div><button class="go" id="envoi">Envoyer le code</button></div>
+    <p class="note" id="loinm" role="status" hidden></p>
+    <button class="alt" id="back5">Retour</button>
+  </div>
   <div class="panel sign" id="crew" hidden>
     <p>Qui pointe ?</p>
     <div class="seg" id="pt"></div>
@@ -240,6 +255,8 @@ label{display:block;font-weight:700;margin:0 0 5px}
 
 <div id="end" hidden><div class="panel sign"><h2></h2><p></p><button class="go" id="again">Rejouer</button><button class="alt" id="quit">Retour au menu</button></div></div>
 
+<div id="lien" hidden><div class="panel sign"><p id="lient" role="status"></p><button class="alt" id="lienx">Retour au menu</button></div></div>
+
 <div id="load"><span>On ratisse le terrain…</span></div>
 
 <script src="three.min.js"></script>
@@ -247,6 +264,7 @@ label{display:block;font-weight:700;margin:0 0 5px}
 <script src="cast.js"></script>
 <script src="scene.js"></script>
 <script src="garden.js"></script>
+<script src="net.js"></script>
 <script src="game.js"></script>
 <script src="maj.js"></script>
 </body>

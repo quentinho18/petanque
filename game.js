@@ -3,8 +3,11 @@
 const $ = id => document.getElementById(id);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), lerp = (a, b, t) => a + (b - a) * t;
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.2832 * Math.random());
+let graine = 0; // à distance : même hasard sur les deux téléphones pour un même lancer
+const hz = () => { if (!graine) return Math.random(); graine = graine + 0x6D2B79F5 | 0 || 1; let t = Math.imul(graine ^ graine >>> 15, 1 | graine); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const hzg = () => Math.sqrt(-2 * Math.log(1 - hz())) * Math.cos(6.2832 * hz()), hzr = (a, b) => a + (b - a) * hz();
 const G = 9.81, ROLL = 1.9, STEP = 1 / 240;            // gravité, freinage du gravier
-const KNOCK = { give: 1.15, seuil: .55, max: 1.5, roll: 4.6, tir: 3.3, cale: 1.4 }; // cochonnet touché : élan transmis, vitesse sous laquelle il ne bouge pas (m/s), vitesse maximale, freinage, freinage après un vrai tir, poids apparent quand on le pousse
+const KNOCK = { give: 1.15, seuil: .55, max: 1.2, roll: 6, tir: 3.3, pousse: .02 }; // cochonnet touché : élan transmis, vitesse sous laquelle il ne bouge pas (m/s), vitesse maximale, freinage, freinage après un vrai tir, part de vitesse perdue par la boule à chaque pas où elle le pousse (240 pas par seconde)
 const ANGLE = { point: 50 * Math.PI / 180, tir: 7 * Math.PI / 180 }; // cloche / tendu
 const TIR = { carreau: .16, palet: .3, lynx: 1.15, high: .47, retro: .5 }; // tolérance autour du tir parfait (en diamètres de boule), bonus de Lucette, hauteur idéale du choc, élan gardé grâce à l'effet rétro
 const DMIN = 3, DMAX = 12;                             // portée du geste le plus doux / le plus fort
@@ -128,7 +131,7 @@ function move(b, dt, ideal) {
       const imp = -v.y, sp = Math.hypot(v.x, v.z); p.y = b.r; v.y = imp * .27; b.land = b.land || { x: p.x, z: p.z };
       if (!b.guide) { const f = imp > 1 ? (b.mode === 'tir' ? .7 : .58) : .92; v.x *= f; v.z *= f; }
       if (v.y < .35) { v.y = 0; b.air = false; }
-      if (!ideal) { if (imp > 1 && sp > .5 && !b.guide) { const a = gauss() * .012, x = v.x; v.x = x * Math.cos(a) - v.z * Math.sin(a); v.z = x * Math.sin(a) + v.z * Math.cos(a); const s = 1 + gauss() * .015; v.x *= s; v.z *= s; } if (imp > .7) { puff(p.x, p.z, imp); hit(260, Math.min(.9, imp * .16), .13, p.z); } }
+      if (!ideal) { if (imp > 1 && sp > .5 && !b.guide) { const a = hzg() * .012, x = v.x; v.x = x * Math.cos(a) - v.z * Math.sin(a); v.z = x * Math.sin(a) + v.z * Math.cos(a); const s = 1 + hzg() * .015; v.x *= s; v.z *= s; } if (imp > .7) { puff(p.x, p.z, imp); hit(260, Math.min(.9, imp * .16), .13, p.z); } }
     }
   } else if (!b.guide) {
     const s = Math.hypot(v.x, v.z), n = s - (b.knocked && !b.noye ? b.tire ? KNOCK.tir : KNOCK.roll : ROLL) * dt;
@@ -150,8 +153,10 @@ function launch(b, from, yaw, D, md, ang = ANGLE[md]) { // yaw : 0 = droit devan
 function touch(a, b) {
   const n = b.p.clone().sub(a.p), d = n.length(), R = a.r + b.r; if (d >= R || d < 1e-6) return; n.divideScalar(d);
   const rel = a.v.clone().sub(b.v).dot(n);
-  const ma = a.team < 0 && !a.tire ? KNOCK.cale : a.m, mb = b.team < 0 && !b.tire ? KNOCK.cale : b.m, o = (R - d) / (ma + mb); a.p.addScaledVector(n, -o * mb); b.p.addScaledVector(n, o * ma); for (const q of [a, b]) if (!q.air) q.p.y = q.r; /* posée : elle reste au sol */ // calé dans le gravier, le cochonnet se laisse contourner plutôt que pousser
+  const o = (R - d) / (a.m + b.m); a.p.addScaledVector(n, -o * b.m); b.p.addScaledVector(n, o * a.m); for (const q of [a, b]) if (!q.air) q.p.y = q.r; /* posée : elle reste au sol */
   for (const q of [a, b]) if (q.p.y < q.r) q.p.y = q.r;
+  { const j = a.team < 0 ? a : b.team < 0 ? b : null, q = j === a ? b : a; if (j) { // boule tombée sur le cochonnet : il glisse sur le côté au lieu de rester dessous
+    const dy = q.p.y - j.p.y, need = Math.sqrt(Math.max(0, R * R - dy * dy)), dx = j.p.x - q.p.x, dz = j.p.z - q.p.z, h = Math.hypot(dx, dz); if (h < need) { const ux = h > 1e-4 ? dx / h : 1, uz = h > 1e-4 ? dz / h : 0; j.p.x = q.p.x + ux * need; j.p.z = q.p.z + uz * need; } } }
   if (rel <= 0) return; let retro = null;
   if (!(clock - (a.rang || -1) < .07 && clock - (b.rang || -1) < .07)) { clack(rel, a.p.z, a.team < 0 || b.team < 0); a.rang = b.rang = clock; } // un seul son par choc, pas un grésillement
   for (const [s, t] of [[a, b], [b, a]]) if (s === shot && s.mode === 'tir' && t.team >= 0 && !s.hit && !t.on) {
@@ -169,7 +174,7 @@ function touch(a, b) {
       // La boule frappée part, la tireuse prend sa place (carreau) ou s'arrête tout près (palet)
       const a0 = side * .75, c = Math.cos(a0), q = Math.sin(a0), sp = vh * (s.hit.kind === 'carreau' ? .42 : .36);
       t.v.set((ux * c - uz * q) * sp, .9, (uz * c + ux * q) * sp); t.air = t.on = true; t.spin = 6;
-      const go = s.hit.kind === 'carreau' ? q0 / (TIR.carreau * tol) * rnd(.08, .2) : rnd(.25, .75), l = -Math.sign(side || 1) * (s.hit.kind === 'carreau' ? 0 : rnd(.05, .3));
+      const go = s.hit.kind === 'carreau' ? q0 / (TIR.carreau * tol) * hzr(.08, .2) : hzr(.25, .75), l = -Math.sign(side || 1) * (s.hit.kind === 'carreau' ? 0 : hzr(.05, .3));
       s.guide = { x: t.p.x + ux * go - uz * l, z: t.p.z + uz * go + ux * l };
       s.v.set(0, .95, 0); s.air = s.on = true; s.spin = -16; return;
     }
@@ -183,14 +188,15 @@ function touch(a, b) {
       const a0 = side * .7, c = Math.cos(a0), q = Math.sin(a0); drive(jack, ux * c - uz * q, uz * c + ux * q, Math.max(7.5, vh * .95), true); slow = .55; puff(jack.p.x, jack.p.z, 5); sj.v.x *= .55; sj.v.z *= .55; return;
     }
   }
-  const jk = a.team < 0 ? a : b.team < 0 ? b : null, was = jk && Math.hypot(jk.v.x, jk.v.z);
+  const jk = a.team < 0 ? a : b.team < 0 ? b : null, was = jk && Math.hypot(jk.v.x, jk.v.z), q = jk === a ? b : a, v0 = jk && jk.v.clone(), q0 = jk && q.v.clone();
   const j = rel * (jk ? KNOCK.give : 1.82) / (1 / a.m + 1 / b.m);
   a.v.addScaledVector(n, -j / a.m); b.v.addScaledVector(n, j / b.m); if (retro) retro.v.multiplyScalar(TIR.retro);
   for (const q of [a, b]) { q.on = true; if (q.guide && !(q.hit && (q.hit.t === a || q.hit.t === b))) q.guide = null; if (!q.air && q.v.y < 0) q.v.y *= -.2; if (q.v.y > .3) q.air = true; else if (!q.air) q.v.y = 0; }
-  if (jk) { // calé dans le gravier : effleuré, il ne bouge pas ou à peine
-    const v = Math.hypot(jk.v.x, jk.v.z), lim = Math.max(was, v < KNOCK.seuil ? 0 : KNOCK.max * Math.tanh((v - KNOCK.seuil) / KNOCK.max)), q = jk === a ? b : a, sg = jk === a ? -1 : 1; jk.knocked = true;
+  if (jk) { // le cochonnet est dix fois plus léger : il s'écarte, freiné par le gravier, et la boule garde presque sa route
+    const v = Math.hypot(jk.v.x, jk.v.z), lim = Math.max(was, v < KNOCK.seuil ? 0 : KNOCK.max * Math.tanh((v - KNOCK.seuil) / KNOCK.max)); jk.knocked = true;
     if (v > lim) { jk.v.x *= lim / v || 0; jk.v.z *= lim / v || 0; } jk.v.y = Math.min(jk.v.y, lim < .3 ? 0 : .5); if (!lim && !was) { jk.air = false; jk.on = false; jk.v.set(0, 0, 0); jk.p.y = jk.r; }
-    if (rel < 1.6 && !q.air) { const over = (q.v.x * n.x + q.v.z * n.z) * sg - (jk.v.x * n.x + jk.v.z * n.z) * sg; if (over > 0) { q.v.x -= n.x * sg * over; q.v.z -= n.z * sg * over; } } // une boule qui roule doucement s'arrête contre lui
+    const e = jk.m / q.m, keep = q.air ? 1 : 1 - KNOCK.pousse * Math.abs(n.x * q0.x + n.z * q0.z) / (Math.hypot(q0.x, q0.z) || 1); // la boule ne perd que l'élan vraiment donné au cochonnet, et un peu de vitesse tant qu'elle le pousse
+    q.v.x = (q0.x - (jk.v.x - v0.x) * e) * keep; q.v.z = (q0.z - (jk.v.z - v0.z) * e) * keep;
   }
 }
 function drive(jk, dx, dz, sp, noye) { // élan donné au cochonnet par un vrai tir : noye = plein fer, il file hors du terrain
@@ -207,6 +213,12 @@ function physics(dt) {
     }
   } else if (b.dead && b.fade > 0) { b.fade -= dt * 1.3; b.v.y -= G * dt; b.p.addScaledVector(b.v, dt); if (b.p.y < b.r) { b.p.y = b.r; b.v.multiplyScalar(.98); b.v.y = 0; } b.mesh.scale.setScalar(b.r * clamp(b.fade * 3, 0, 1) || 1e-4); if (b.fade <= 0) { b.mesh.visible = false; b.on = b.air = false; } }
   for (let i = 0; i < L.length; i++) for (let k = i + 1; k < L.length; k++) if ((L[i].on || L[k].on) && !L[i].dead && !L[k].dead) touch(L[i], L[k]);
+  if (jack && !jack.dead && balls.some(b => b.on)) pinch();
+}
+function pinch() { // cochonnet coincé entre deux boules : la boule qui arrive s'arrête contre lui
+  const over = q => { const dx = jack.p.x - q.p.x, dz = jack.p.z - q.p.z, dy = jack.p.y - q.p.y, R = q.r + jack.r, need = Math.sqrt(Math.max(0, R * R - dy * dy)), h = Math.hypot(dx, dz) || 1e-6; return { x: dx / h, z: dz / h, o: need - h }; };
+  const L = balls.filter(q => !q.dead && !q.air && over(q).o > 2e-4).sort((a, b) => a.on - b.on || Math.hypot(a.v.x, a.v.z) - Math.hypot(b.v.x, b.v.z));
+  for (const q of L) { const c = over(q); if (c.o <= 0) continue; if (!q.on) { jack.p.x += c.x * c.o; jack.p.z += c.z * c.o; } else { q.p.x -= c.x * c.o; q.p.z -= c.z * c.o; const v = q.v.x * c.x + q.v.z * c.z; if (v > 0) { q.v.x -= c.x * v; q.v.z -= c.z * v; } } }
 }
 function spinMesh(b, dt) {
   const s = Math.hypot(b.v.x, b.v.z);
@@ -237,7 +249,7 @@ const deal = () => { const n = game.train ? 1 : PER[game.fmt]; game.hand = [0, 1
 const roleOf = i => game.role[i] || 'm';
 const count = () => { game.left = game.hand.map(h => h.reduce((a, b) => a + b, 0)); };
 
-function clear() { run++; waiters = []; all().forEach(drop); balls = []; jack = shot = target = null; dents.forEach(d => d.visible = false); Object.values(people).forEach(r => r.visible = false); hand.visible = false; near = false; slow = 0; hush(); charge = -1; drag = null; tossing = fast = false; pass = null; cut(); $('mates').hidden = $('keep').hidden = $('noyer').hidden = $('tour').hidden = true; phase = 'idle'; }
+function clear() { run++; waiters = []; all().forEach(drop); balls = []; jack = shot = target = null; graine = 0; dents.forEach(d => d.visible = false); Object.values(people).forEach(r => r.visible = false); hand.visible = false; near = false; slow = 0; hush(); charge = -1; drag = null; tossing = fast = false; pass = null; cut(); $('mates').hidden = $('keep').hidden = $('noyer').hidden = $('tour').hidden = true; phase = 'idle'; }
 function hudScore() {
   giftUI();
   $('sme').textContent = game.train ? game.st.carreau : game.s[0]; $('sop').textContent = game.train ? game.st.palet : game.s[1];
@@ -254,22 +266,71 @@ function show(name) {
 
 function start(train, from) {
   clear(); TM = 0; setTerrain(opt.ter); show('play'); $('status').hidden = $('foot').hidden = $('gauge').hidden = $('hint').hidden = $('mark').hidden = true; $('last').hidden = true;
-  if (from) { opt.lvl = from.lvl; opt.to = from.to; opt.fmt = from.fmt || 1; opt.duo = from.duo ? 1 : 0; game = { ...from, fmt: opt.fmt, role: from.role || crew(opt.fmt, 1, 0), cast: from.cast || lineup(opt.fmt, [3, 4], [0, 1, 2].map(k => (from.lvl + k) % 3)), luck: { ...from.luck }, s: [...from.s], hand: (from.hand || from.left.map(n => [n])).map(h => [...h]), st: { ...from.st }, st2: { ...(from.st2 || from.st) }, turn: null }; count(); delete game.jack; delete game.balls; if (from.jack) { const lim = x => clamp(x, .1 - FIELD.x, FIELD.x - .1); jack = mk(-1, lim(from.jack.x), from.jack.z, JR); balls = from.balls.map(q => { const b = mk(q.t, lim(q.x), q.z); if (q.d) { b.dead = true; b.fade = 0; b.mesh.visible = false; } spinMesh(b, 0); return b; }); spinMesh(jack, 0); } }
+  if (from) { opt.lvl = from.lvl; opt.to = from.to; opt.fmt = from.fmt || 1; opt.duo = from.net ? 2 : from.duo ? 1 : 0; game = { ...from, fmt: opt.fmt, role: from.role || crew(opt.fmt, 1, 0), cast: from.cast || lineup(opt.fmt, [3, 4], [0, 1, 2].map(k => (from.lvl + k) % 3)), luck: { ...from.luck }, s: [...from.s], hand: (from.hand || from.left.map(n => [n])).map(h => [...h]), st: { ...from.st }, st2: { ...(from.st2 || from.st) }, turn: null }; count(); delete game.jack; delete game.balls; if (from.jack) { const lim = x => clamp(x, .1 - FIELD.x, FIELD.x - .1); jack = mk(-1, lim(from.jack.x), from.jack.z, JR); balls = from.balls.map(q => { const b = mk(q.t, lim(q.x), q.z); if (q.d) { b.dead = true; b.fade = 0; b.mesh.visible = false; } spinMesh(b, 0); return b; }); spinMesh(jack, 0); } }
   else game = { train, lvl: opt.lvl, to: opt.to, fmt: train ? 1 : opt.fmt, role: crew(train ? 1 : opt.fmt, opt.pt, opt.ti), cast: lineup(train ? 1 : opt.fmt, opt.wi, opt.vs), luck: {}, me: opt.me, s: [0, 0], first: 0, last: null, mene: 1, st: { carreau: 0, palet: 0, tir: 0 } };
-  if (!from && !train && opt.duo) { const c = [opt.d1, opt.d2]; Object.assign(game, { duo: true, nm: c.map((_, t) => duoName(t)), me: c[0], me2: c[1], turn: null, role: ['m', 'm', 'm'], cast: [[null, ...opt.wd.slice(0, opt.fmt - 1)], [null, ...opt.vd.slice(0, opt.fmt - 1)]], st2: { carreau: 0, palet: 0, tir: 0 } }); }
+  if (!from && !train && opt.duo === 1) { const c = [opt.d1, opt.d2]; Object.assign(game, { duo: true, nm: c.map((_, t) => duoName(t)), me: c[0], me2: c[1], turn: null, role: ['m', 'm', 'm'], cast: [[null, ...opt.wd.slice(0, opt.fmt - 1)], [null, ...opt.vd.slice(0, opt.fmt - 1)]], st2: { carreau: 0, palet: 0, tir: 0 } }); }
   if (!from) deal(); setSide(sideOf()); hudScore(); (train ? training() : match(!!from && !!jack)).catch(e => console.error(e));
 }
 
 async function throwJack(who) { // celui qui a gagné la mène précédente lance le cochonnet, et recommence s'il est mal placé
   for (;;) {
     if (jack) drop(jack); jack = null;
-    if (who === 0 || game.duo) { await handover(who); await myJack(); } else await theirJack();
+    if (game.net) await netJack(who); else if (who === 0 || game.duo) { await handover(who); await myJack(); } else await theirJack();
     const d = jack.dead ? 0 : Math.hypot(jack.p.x, jack.p.z), bad = jack.dead ? 'Hors du terrain' : d < JACK.min ? 'Trop court' : d > JACK.max ? 'Trop long' : Math.abs(jack.p.x) > JACK.side ? 'Trop près du bord' : '';
     if (!bad) { say(`${d.toFixed(1).replace('.', ',')} m`, 'Cochonnet bien placé'); await wait(1.2); hush(); return; }
-    say(bad, who && !game.duo ? `${chief()} relance` : 'Relancez, entre 6 et 10 m'); await wait(1.6); hush();
+    say(bad, game.net && who !== game.net.me ? `${game.nm[who]} relance` : who && !game.duo ? `${chief()} relance` : 'Relancez, entre 6 et 10 m'); await wait(1.6); hush();
   }
 }
 function inHand(m, team) { m.material = team < 0 ? jackMat : MAT[team]; m.scale.setScalar(team < 0 ? JR : BR); }
+// ---------- À distance ----------
+let net = null; // le salon ouvert, s'il y en a un
+const leave = () => { if (net) { net.close(); net = null; } $('lien').hidden = true; };
+const faceOf = t => { const n = game.nm[t].toLowerCase(), i = CHARS.findIndex(c => c.name.toLowerCase() === n); return i >= 0 ? i : [...n].reduce((a, c) => a + c.charCodeAt(0), t) % 7; }; // silhouette de l'autre joueur : le personnage du même prénom, sinon un joueur du village
+const netGame = (nm, to, me, n = 0, first = 0) => ({ train: false, duo: true, net: { code: net.code, me }, nm, me: null, me2: null, n, start: first, turn: null, lvl: opt.lvl, to, fmt: 1, role: ['m'], cast: [[null], [null]], luck: {}, s: [0, 0], first, last: null, mene: 1, hand: [[3], [3]], left: [3, 3], st: { carreau: 0, palet: 0, tir: 0 }, st2: { carreau: 0, palet: 0, tir: 0 } });
+const pack = () => ({ j: jack && !jack.dead ? [jack.p.x, jack.p.z] : 0, b: balls.map(b => [b.p.x, b.p.z, b.dead ? 1 : 0]) });
+function unpack(q) { // position officielle, la même sur les deux téléphones
+  const at = (b, x, z, dead) => { b.v.set(0, 0, 0); b.air = b.on = false; b.guide = null; b.fade = 0; b.dead = !!dead; if (!dead) { b.p.set(x, b.r, z); b.mesh.visible = true; b.mesh.scale.setScalar(b.r); } else b.mesh.visible = false; b.q = null; spinMesh(b, 0); };
+  if (jack) at(jack, q.j ? q.j[0] : jack.p.x, q.j ? q.j[1] : jack.p.z, !q.j); q.b.forEach((a, i) => balls[i] && at(balls[i], ...a));
+}
+async function settle() { // le tireur annonce l'arrivée ; l'autre l'attend, et l'annonce lui-même si le tireur a disparu
+  graine = 0; const n = game.n, t0 = performance.now(), S = net; let sent = false; if (TM === game.net.me) { sent = true; S.send('r', n, pack()); }
+  await until(() => { if (S.get('r', n)) return true; const w = performance.now() - t0; if (!sent && w > 9000) { sent = true; S.send('r', n, pack()); } if (w > 1500) status(S.up ? 'On attend le relais…' : 'Connexion perdue, on réessaie…'); return false; });
+  status(''); unpack(S.get('r', n));
+}
+const later = n => !!net.get('r', n) && !!net.get('e', n + 1); // en retard sur l'autre téléphone : on accélère
+async function distant(who, forJack) { // attendre puis rejouer le lancer reçu ; renvoie null si le joueur garde ses points
+  const n = game.n; phase = 'idle'; TM = who; hand.visible = false; $('foot').hidden = $('gauge').hidden = $('hint').hidden = true; look('player'); let was = '';
+  await until(() => { const t = net.get('e', n) ? '' : !net.up ? 'Connexion perdue, on réessaie…' : net.away() ? `${game.nm[who]} n’est plus là.\nLa partie reprendra à son retour.` : `Au tour de ${game.nm[who]}…`; if (t !== was) status(was = t); return !!net.get('e', n); });
+  near = false; const e = net.get('e', n); if (e.k === 'x') { say(`${game.nm[who]} garde ses points`); await wait(1.4); hush(); return null; }
+  const k = e.m === 'tir', t = e.t < 0 ? jack : balls[e.t] || jack; if (later(n)) fast = true; await swing(who, 0, e.m, forJack ? `${game.nm[who]} lance le cochonnet` : `${game.nm[who]} ${k ? 'tire' : 'pointe'}`, forJack); if (later(n)) fast = true;
+  const win = !forJack && decisive(who, e.m, t), b = forJack ? jack = mk(-1, 0, 0, JR) : mk(who, 0, 0); if (!forJack) balls.push(b); shot = b;
+  launch(b, V(...e.f), 0, 6, e.m); b.v.fromArray(e.v); b.lynx = false; b.vise = !!e.c; b.end = { x: e.a[0], z: e.a[1] }; graine = e.s;
+  if (!forJack) { game.hand[who][0]--; count(); if (k) stOf(who).tir++; hudScore(); } look('watch'); follow(); if (win) filmer(b, t); return b;
+}
+function sendShot(b, t) { // mon lancer part en même temps que ma boule
+  graine = 1 + (Math.random() * 2e9 | 0); net.send('e', game.n, { k: 'b', m: b.mode, f: b.p.toArray(), v: b.v.toArray(), a: [b.end.x, b.end.z], c: b.vise ? 1 : 0, t: balls.indexOf(t), s: graine });
+}
+async function netTurn(who) { // renvoie vrai si le joueur garde ses points
+  const mine = who === game.net.me && !net.get('e', game.n);
+  if (mine) { TM = who; if (game.turn !== who) { say('À vous !'); wait(1).then(hush); } game.turn = who; const ask = await myThrow(); if (ask) { net.send('e', game.n++, { k: 'x' }); return true; } }
+  else { game.turn = who; const b = await distant(who); if (!b) { game.n++; return true; } await after(b, who, 1); actor.visible = fast = false; }
+  game.n++;
+}
+async function netJack(who) {
+  if (who === game.net.me && !net.get('e', game.n)) { TM = who; game.turn = who; await myJack(); } else { game.turn = who; await distant(who, true); const t = clock; await until(() => still() && clock > t + 1); await settle(); actor.visible = fast = false; shot = null; phase = 'idle'; }
+  game.n++;
+}
+async function online(from, code, me) { // rouvrir le salon avant de reprendre une partie enregistrée
+  leave(); net = new Salon(code, me); net.open(); const S = net, t0 = performance.now(); $('lien').hidden = false; $('lient').textContent = 'Connexion à la partie…';
+  await new Promise(res => { const k = setInterval(() => { if (net !== S) return clearInterval(k); if (S.d || S.shutdown) { clearInterval(k); res(); } else if (performance.now() - t0 > 5000) $('lient').textContent = 'Pas de connexion pour le moment. On réessaie…'; }, 100); });
+  if (S.shutdown) { $('lient').textContent = 'Cette partie est terminée ou a été effacée.'; saved = null; keep(); net.close(); net = null; return; }
+  $('lien').hidden = true; start(false, from);
+}
+function again() { // revanche : le premier qui appuie prévient l'autre, et c'est l'autre qui commence la partie suivante
+  $('again').disabled = true; $('again').textContent = 'On attend…'; net.send('e', game.n, { k: 'n' });
+}
+async function rematch() { const g = game, S = net; $('again').disabled = false; await until(() => { if (S.shutdown) { $('again').hidden = true; return false; } return !!S.get('e', g.n); }); start(false, netGame(g.nm, g.to, g.net.me, g.n + 1, 1 - g.start)); }
+
 async function handover(t) { // à deux : on se passe le téléphone, et on regarde le jeu avant de se dire prêt
   if (!game.duo || game.turn === t) { TM = t; return; }
   game.turn = TM = t; phase = 'idle'; $('foot').hidden = $('gauge').hidden = $('hint').hidden = true; hand.visible = false; status('');
@@ -283,7 +344,7 @@ async function myJack() {
   $('gauge').hidden = false; $('last').hidden = true; $('fill').style.height = 0; $('hint').hidden = opt.seen;
   $('goal').className = 'zone'; $('goal').style.bottom = gaugeAt(JACK.min) * 100 + '%'; $('goal').style.height = (gaugeAt(JACK.max) - gaugeAt(JACK.min)) * 100 + '%'; $('goal').dataset.t = '6 à 10 m';
   status('Lancez le cochonnet'); await until(() => phase === 'fly'); const t = clock; await until(() => still() && clock > t + .5);
-  tossing = false; phase = 'idle'; shot = null;
+  if (game.net) await settle(); tossing = false; phase = 'idle'; shot = null;
 }
 async function theirJack() {
   const from = await swing(1, 0, 'point', `${chief()} lance le cochonnet`, true), x = rnd(-.7, .7) * JACK.side, d = rnd(6.6, 9);
@@ -296,6 +357,7 @@ function ground() { // qui marquerait, et combien, si la mène s'arrêtait maint
 }
 const sealed = () => { const { w, pts } = ground(); return w !== null && game.left[1 - w] === 0 && game.s[w] + pts >= game.to; }; // l'autre camp n'a plus de boule et le compte y est
 async function match(resumed) {
+  if (game.net && !resumed) save();
   while (Math.max(...game.s) < game.to) {
     if (!resumed) {
       balls.forEach(drop); balls = []; if (jack) drop(jack); jack = null; dents.forEach(d => d.visible = false); deal(); game.last = null; game.vide = false; hudScore(); $('foot').hidden = true;
@@ -309,7 +371,8 @@ async function match(resumed) {
       const h = holder(); // plus aucune boule en jeu : l'équipe dont le lancer vient de vider le terrain rejoue, puis on alterne ; si la première boule de la mène sort, c'est à l'adversaire
       let who = h === null ? (game.last === null ? game.first : game.vide ? game.last : 1 - game.last) : game.left[1 - h] ? 1 - h : h;
       if (!game.left[who]) who = 1 - who;
-      if (who === 0 || game.duo) { await handover(who); const ask = await myThrow(); if (ask && ask.keep) break; if (ask) await aiThrow(who, ask); } // lancer soi-même ou désigner un partenaire
+      if (game.net) { if (await netTurn(who)) break; }
+      else if (who === 0 || game.duo) { await handover(who); const ask = await myThrow(); if (ask && ask.keep) break; if (ask) await aiThrow(who, ask); } // lancer soi-même ou désigner un partenaire
       else await aiThrow(1);
       game.last = who; game.vide = h !== null && holder() === null;
     }
@@ -326,7 +389,7 @@ async function match(resumed) {
   $('end').querySelector('h2').textContent = game.duo ? (f ? `${Camp(won ? 1 : 0)} est Fanny !` : `${Camp(won ? 0 : 1)} gagne !`) : won ? (f ? (game.fmt > 1 ? 'Ils sont Fanny !' : `${chief()} est Fanny !`) : 'Partie gagnée !') : f ? 'Fanny !' : 'Partie perdue';
   const shots = t => { const q = stOf(t); return `${game.nm[t]} : ${q.tir} tir${q.tir > 1 ? 's' : ''}, ${q.carreau} carreau${q.carreau > 1 ? 'x' : ''}, ${q.palet} palet${q.palet > 1 ? 's' : ''}.`; };
   $('end').querySelector('p').textContent = game.duo ? `${Math.max(a, b)} à ${Math.min(a, b)} pour ${camp(won ? 0 : 1)}.\n${shots(0)}\n${shots(1)}` : `${a} à ${b} contre ${them()}. ` + (game.st.tir ? `Vos tirs : ${game.st.tir}, dont ${game.st.carreau} carreau${game.st.carreau > 1 ? 'x' : ''} et ${game.st.palet} palet${game.st.palet > 1 ? 's' : ''}.` : 'Aucun tir tenté dans cette partie.');
-  look('home'); show('end');
+  look('home'); $('again').textContent = 'Rejouer'; $('again').disabled = $('again').hidden = false; show('end'); if (game.net) rematch();
 }
 async function training() {
   mode = 'tir';
@@ -382,7 +445,7 @@ function shoot(power, X) { // power 0..1 ; X : endroit visé par le doigt, en m�
   const yaw = Math.atan2(X - from.x, from.z - t.p.z), Dt = Math.hypot(t.p.x - from.x, from.z - t.p.z), md = tossing ? 'point' : mode, G = tossing ? null : gift;
   let D = lerp(DMIN, DMAX, power) + from.z; if (!tossing) D = Dt + (D - Dt) * (opt.aid ? md === 'tir' ? .5 : .7 : 1) * (G ? G.f : 1); if (G && G.max) D = clamp(D, Dt - G.max, Dt + G.max); D = Math.max(1.6, D); // l'aide ne touche que la distance
   const win = !tossing && decisive(TM, md, t), b = tossing ? jack = mk(-1, 0, 0, JR) : mk(TM, 0, 0); if (!tossing) balls.push(b); shot = b; launch(b, from, yaw, D, md, G && G.hop ? G.hop < .24 ? 1.12 : .95 : undefined); b.lynx = !!(G && G.lynx); b.vise = !tossing && md === 'tir' && t === jack;
-  b.end = { x: clamp(from.x + Math.sin(yaw) * D, -2, 2), z: clamp(from.z - Math.cos(yaw) * D, -12.4, -2) };
+  b.end = { x: clamp(from.x + Math.sin(yaw) * D, -2, 2), z: clamp(from.z - Math.cos(yaw) * D, -12.4, -2) }; if (game.net) sendShot(b, t);
   $('last').hidden = false; $('last').style.bottom = $('fill').style.height = power * 100 + '%';
   held.visible = false; handGo = 0; if (!tossing) { game.hand[TM][0]--; count(); if (mode === 'tir') stOf(TM).tir++; hudScore(); }
   $('foot').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = $('noyer').hidden = true; status(''); near = false; if (!opt.seen) { opt.seen = true; keep(); }
@@ -390,7 +453,7 @@ function shoot(power, X) { // power 0..1 ; X : endroit visé par le doigt, en m�
 }
 
 async function swing(team, i, md, text, forJack) { // un joueur de l'ordinateur entre dans le cercle et balance le bras ; renvoie le point de lâcher
-  phase = 'rival'; const who = actor = person(castOf(team, i)); hand.visible = false; $('foot').hidden = $('gauge').hidden = true; inHand(who.ball, forJack ? -1 : team);
+  phase = 'rival'; const who = actor = person(game.net ? faceOf(team) : castOf(team, i)); hand.visible = false; $('foot').hidden = $('gauge').hidden = true; inHand(who.ball, forJack ? -1 : team);
   status(text + (opt.quick ? '' : '\nTouchez pour accélérer')); look('rival'); who.visible = who.ball.visible = true; who.arm.rotation.x = 0;
   const wall = world.front && world.side; // dans ce sens, le mur du jardin est à gauche : on arrive en le longeant
   const t0 = clock; await until(() => { const k = clamp((clock - t0) / 1, 0, 1), e = 1 - (1 - k) ** 3; who.position.set(lerp(wall ? -1.15 : -1.9, -.12, e), Math.abs(Math.sin(k * 9.4)) * .02 * (1 - k), wall ? lerp(1.3, .05, e) : .05); return k >= 1; });
@@ -484,11 +547,12 @@ async function after(b, team, me) { // attendre l'arrêt puis commenter le lance
     if (!told && b.hit && b.hit.kind !== 'touche' && clock > t0 + .1) { told = true; if (b.hit.t.team !== team) { say(b.hit.kind === 'carreau' ? 'Carreau !' : 'Palet !', '', true); if (me) { stOf(TM)[b.hit.kind]++; hudScore(); } } }
     return still() && clock > t0 + .5;
   });
+  if (game.net) await settle();
   const h = b.hit;
   if (!jack.dead) {
     const now = holder(), d = b.dead ? 0 : dist(b);
     const sub = game.train ? (b.dead ? 'Hors du terrain' : `À ${fmt(d)} du cochonnet`) : now === null ? '' : `${has(now)} le point, à ${fmt(dist(live()[0]))}`;
-    if (h && h.t.team === team) say(me ? 'Aïe, votre boule !' : game.duo ? 'Aïe, boule de son camp !' : team ? 'Oh, leur boule !' : 'Aïe, notre boule !', sub);
+    if (h && h.t.team === team) say(me === true ? 'Aïe, votre boule !' : game.duo ? 'Aïe, boule de son camp !' : team ? 'Oh, leur boule !' : 'Aïe, notre boule !', sub);
     else if (h && h.kind !== 'touche') say(h.kind === 'carreau' ? 'Carreau !' : 'Palet !', h.kind === 'carreau' ? 'La boule prend la place, plein fer' : sub, true);
     else if (h) say('Touché !', sub);
     else if (b.mode === 'tir' && jack.p.distanceTo(j0) > .01) say('Cochonnet touché', sub);
@@ -598,23 +662,47 @@ for (const m of ['point', 'tir']) $(m).onclick = () => { audio(); if (phase === 
 $('noyer').onclick = () => { audio(); if (phase === 'aim' && !tossing) { if (target === jack) pick(); else target = jack; setMode('tir'); } $('noyer').blur(); };
 $('keep').onclick = () => { audio(); if ((phase === 'aim' || phase === 'order') && !tossing) pass = { keep: true }; };
 $('map').onclick = () => { near = !near; $('map').blur(); };
-$('menu').onclick = () => { clear(); look('home'); show('home'); };
+$('menu').onclick = () => { leave(); clear(); look('home'); show('home'); };
 const sndUI = () => { $('sndw').style.display = opt.sound ? '' : 'none'; $('snd').setAttribute('aria-pressed', opt.sound); };
 $('snd').onclick = () => { opt.sound = !opt.sound; if (ac) opt.sound ? ac.resume() : ac.suspend(); else audio(); sndUI(); keep(); }; sndUI();
 const seg = (id, key) => { const bs = [...$(id).children], ui = () => bs.forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === opt[key])); bs.forEach(b => b.onclick = () => { opt[key] = +b.dataset.v; ui(); keep(); }); ui(); return ui; };
 const duoName = t => (opt['n' + (t + 1)] || '').trim() || (CHARS[opt['d' + (t + 1)]] || {}).name || `Joueur ${t + 1}`;
-const vsUI = () => { $('lvlw').hidden = !!opt.duo && opt.fmt === 1; $('lvlt').textContent = opt.duo ? 'Niveau des coéquipiers' : 'Niveau de l’ordinateur'; };
+const canNet = !!RELAIS && !!$('ver') && !!window.EventSource; $('loinb').hidden = !canNet; if (opt.duo === 2 && !canNet) opt.duo = 0; if (saved && saved.net && !canNet) saved = null;
+const vsUI = () => { $('fmtw').hidden = opt.duo === 2; $('lvlw').hidden = opt.duo === 2 || !!opt.duo && opt.fmt === 1; $('lvlt').textContent = opt.duo ? 'Niveau des coéquipiers' : 'Niveau de l’ordinateur'; };
 const uis = [vsUI, seg('duo', 'duo'), seg('fmt', 'fmt'), seg('lvl', 'lvl'), seg('to', 'to'), seg('aid', 'aid'), seg('sens', 'sens'), seg('ring', 'own'), seg('ter', 'ter')];
-const panel = id => { for (const k of ['main', 'crew', 'prefs', 'pair']) $(k).hidden = k !== id; $('cards').hidden = id !== 'cards'; };
+const panel = id => { for (const k of ['main', 'crew', 'prefs', 'pair', 'loin']) $(k).hidden = k !== id; $('cards').hidden = id !== 'cards'; };
 for (const id of ['duo', 'fmt']) [...$(id).children].forEach(b => b.addEventListener('click', vsUI));
-$('play').onclick = () => { audio(); if (opt.duo) { pairUI(); return panel('pair'); } panel('cards'); cardsUI(); };
+// salle d'attente : créer une partie et donner son code, ou entrer celui de l'autre
+const myName = () => (opt.n1 || '').trim() || 'Joueur', loinMsg = t => { $('loinm').textContent = t; $('loinm').hidden = !t; };
+function loinUI(code = '') { leave(); $('nl').value = opt.n1; $('code').value = code; $('salle').hidden = true; $('porte').hidden = false; $('creer').disabled = $('entrer').disabled = false; loinMsg(''); panel('loin'); }
+$('nl').oninput = () => { opt.n1 = $('nl').value.slice(0, 10); keep(); };
+$('code').oninput = () => { $('code').value = $('code').value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); };
+for (const id of ['nl', 'code']) $(id).onkeydown = e => { if (e.key === 'Enter') $(id).blur(); };
+const pas = 'Connexion impossible. Vérifiez internet et réessayez.';
+$('creer').onclick = async () => {
+  audio(); $('creer').disabled = $('entrer').disabled = true; loinMsg('Création de la partie…'); const to = opt.to, name = myName(); let S;
+  try { S = await Salon.create({ n: name, to }); } catch (e) { loinUI(); return loinMsg(pas); }
+  if ($('loin').hidden) return S.close(); net = S; S.open(); loinMsg(''); $('porte').hidden = true; $('salle').hidden = false; $('lecode').textContent = S.code;
+  const k = setInterval(() => { if (net !== S) return clearInterval(k); if (S.d && typeof S.d.j === 'string') { clearInterval(k); start(false, netGame([name, twin(S.d.j, name)], to, 0)); } }, 150);
+};
+const twin = (b, a) => b === a ? b.slice(0, 8) + ' 2' : b; // deux fois le même prénom
+$('entrer').onclick = async () => {
+  audio(); const code = $('code').value; if (code.length < 4) return loinMsg('Le code a 4 lettres.'); $('creer').disabled = $('entrer').disabled = true; loinMsg('On rejoint la partie…'); let S;
+  try { S = await Salon.join(code, myName()); } catch (e) { S = pas; }
+  $('creer').disabled = $('entrer').disabled = false; if (typeof S === 'string') return loinMsg(S); if ($('loin').hidden) return S.close();
+  net = S; S.open(); const k = setInterval(() => { if (net !== S) return clearInterval(k); if (S.d && S.d.i) { clearInterval(k); start(false, netGame([S.d.i.n, twin(myName(), S.d.i.n)], S.d.i.to, 1)); } }, 150);
+};
+$('envoi').onclick = () => { const text = `Rejoins-moi à la pétanque ! Code de la partie : ${net.code}`, url = location.origin + location.pathname + '?code=' + net.code; if (navigator.share) navigator.share({ text, url }).catch(() => {}); else if (navigator.clipboard) navigator.clipboard.writeText(text + '\n' + url).then(() => { $('envoi').textContent = 'Copié'; }, () => {}); };
+$('back5').onclick = () => { if (net) Salon.write(net.code, undefined, 'DELETE').catch(() => {}); leave(); if ($('salle').hidden) panel('main'); else loinUI(); };
+$('lienx').onclick = () => { leave(); show('home'); };
+$('play').onclick = () => { audio(); if (opt.duo === 2) return loinUI(); if (opt.duo) { pairUI(); return panel('pair'); } panel('cards'); cardsUI(); };
 function pairUI() { [1, 2].forEach(k => { $('n' + k).value = opt['n' + k]; $('n' + k).placeholder = `Joueur ${k}`; }); const solo = opt.fmt === 1; $('pairgo').textContent = solo ? 'Commencer' : 'Continuer'; $('pairc').hidden = !solo; $('pairt').textContent = solo ? 'Vous vous passez le téléphone à chaque tour.' : 'Chacun mène son équipe et choisit ses coéquipiers, joués par l’ordinateur.'; }
 [1, 2].forEach(k => { $('n' + k).oninput = () => { opt['n' + k] = $('n' + k).value.slice(0, 10); keep(); }; $('n' + k).onkeydown = e => { if (e.key === 'Enter') $('n' + k).blur(); }; });
 $('pairgo').onclick = () => { audio(); if (opt.fmt === 1) start(false); else { panel('cards'); cardsUI(); } };
 $('pairc').onclick = () => { audio(); panel('cards'); cardsUI(); };
 $('back4').onclick = () => panel('main');
 $('prefb').onclick = () => { audio(); panel('prefs'); };
-$('again').onclick = $('begin').onclick = () => { audio(); start(false); };
+$('begin').onclick = () => { audio(); start(false); }; $('again').onclick = () => { audio(); if (game && game.net) again(); else start(false); };
 $('back').onclick = () => panel('cards'); $('back2').onclick = () => panel('main'); $('back3').onclick = () => panel(opt.duo ? 'pair' : 'main');
 $('next').onclick = () => { audio(); if (opt.fmt === 1 || opt.duo) start(false); else { panel('crew'); crewUI(); } };
 const draw = (n, not = []) => { const l = CHARS.map((_, i) => i).filter(i => !not.includes(i)); for (let i = l.length - 1; i > 0; i--) { const k = Math.random() * (i + 1) | 0; [l[i], l[k]] = [l[k], l[i]]; } return l.slice(0, n); };
@@ -680,8 +768,8 @@ $('son').onchange = async () => {
   } catch (e) { msg('Ce fichier n’a pas pu être lu. Essayez un MP3 ou un WAV.'); }
 };
 $('train').onclick = () => { audio(); start(true); };
-$('resume').onclick = () => { audio(); start(false, saved); uis.forEach(f => f()); };
-$('quit').onclick = () => { clear(); look('home'); show('home'); };
+$('resume').onclick = () => { audio(); if (saved.net) online(saved, saved.net.code, saved.net.me); else start(false, saved); uis.forEach(f => f()); };
+$('quit').onclick = () => { if (net) Salon.write(net.code, undefined, 'DELETE').catch(() => {}); leave(); clear(); look('home'); show('home'); };
 
 // ---------- Vue de dessus ----------
 const mc = $('map').querySelector('canvas'), mg = mc.getContext('2d');
@@ -720,7 +808,7 @@ function frame(now) {
 }
 
 // Reprise après une mise à jour de la page, ou menu
-const boot = d => { setTerrain(opt.ter); if (d && d.game && d.playing) { saved = d.game; start(false, saved); } else { show('home'); } uis.forEach(f => f()); $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 500); requestAnimationFrame(frame); };
+const boot = d => { setTerrain(opt.ter); if (d && d.game && d.playing && !d.game.net) { saved = d.game; start(false, saved); } else { show('home'); } uis.forEach(f => f()); const inv = (/[?&]code=([A-Za-z]{4})\b/.exec(location.search) || [])[1]; if (inv && canNet) { history.replaceState(null, '', location.pathname); opt.duo = 2; uis.forEach(f => f()); loinUI(inv.toUpperCase()); } $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 500); requestAnimationFrame(frame); };
 const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ game: saved, playing: screen === 'play' && !!game && !game.train }));
 if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
 window.petanque = { get s() { return { phase, screen, game, view, mode, balls: balls.map(b => ({ ...snapBall(b), y: b.p.y, hit: b.hit && b.hit.kind })), jack: jack && snapBall(jack), shot: shot && { p: shot.p.toArray(), mode: shot.mode } }; }, shoot, setMode, start };
