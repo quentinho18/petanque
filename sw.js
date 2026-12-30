@@ -1,5 +1,5 @@
 // Garde tout le jeu sur le téléphone : il s'ouvre ensuite sans internet
-const V = 'petanque-80287be2db', F = ["./", "bowlby-one-400.woff2", "cast.js", "figtree-500.woff2", "figtree-700.woff2", "figtree-800.woff2", "game.js", "garden.js", "icone-180.png", "icone-192.png", "icone-512.png", "index.html", "maj.js", "manifest.webmanifest", "net.js", "scene.js", "son.js", "three.min.js"];
+const V = 'petanque-02f37e66f5', F = ["./", "bowlby-one-400.woff2", "cast.js", "figtree-500.woff2", "figtree-700.woff2", "figtree-800.woff2", "game.js", "garden.js", "icone-180.png", "icone-192.png", "icone-512.png", "index.html", "maj.js", "manifest.webmanifest", "net.js", "scene.js", "son.js", "three.min.js"];
 // Les toutes premières versions ne savaient pas se recharger seules : on le fait pour elles
 const OLD = ['petanque-4dd99e03fa', 'petanque-549d216d5b', 'petanque-89fabdd145', 'petanque-cde0e70f02'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(F.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
