@@ -458,20 +458,21 @@ async function myThrow() {
   const b = shot, k = b.mode === 'tir'; await after(b, TM, true);
   game.mood = null; const me = meOf(TM); if (me !== null) game.luck[me] = k ? cleared(b, TM) : !b.dead && !jack.dead && (dist(b) < .35 || holder() === TM && led);
 }
+const noie = () => phase === 'order' && mode === 'tir' && !!jack && target === jack; // plus de boule en main, et consigne de noyer le cochonnet
 function mates() { // pour chaque partenaire : pointer ou tirer, au choix, sans rapport avec le mode du joueur
   const el = $('mates'), on = (phase === 'aim' || phase === 'order') && !tossing && game.fmt > 1; el.hidden = !on; if (!on) return;
   const need = menace() ? 't' : 'p', out = [];
   game.hand[TM].forEach((n, i) => { if (i && n) for (const md of ['point', 'tir']) {
     const b = document.createElement('button'), s = document.createElement('small'), verb = md === 'tir' ? 'tire' : 'pointe';
     b.textContent = nameOf(TM, i); s.textContent = verb; b.append(s); b.id = `mate${i}${md}`; b.setAttribute('aria-label', `${nameOf(TM, i)} ${verb}`);
-    b.disabled = md === 'tir' && !foe(); b.className = roleOf(i) === need && (md === 'tir') === (need === 't') ? 'sug' : ''; // conseil : le spécialiste de la situation
+    b.disabled = md === 'tir' && !foe(); b.className = (noie() ? md === 'tir' : roleOf(i) === need && (md === 'tir') === (need === 't')) ? 'sug' : ''; // conseil : le spécialiste de la situation
     b.onclick = () => { audio(); if ((phase === 'aim' || phase === 'order') && !tossing) pass = { i, md, t: mode === 'tir' && target === jack || target && target.team === 1 - TM ? target : null }; }; out.push(b);
   } });
   el.replaceChildren(...out);
 }
 function tell() {
   giftUI(); if (phase !== 'aim' && phase !== 'order' || tossing) return;
-  mates(); if (phase === 'order') { status('À quel partenaire de jouer ?'); return; }
+  mates(); if (phase === 'order') { status(noie() ? 'Noyer le cochonnet :\nquel partenaire tire ?' : 'À quel partenaire de jouer ?'); return; }
   if (mode === 'tir') { status(target && target !== jack ? (target.team === 1 - TM ? `Visez la boule ${teinte(1 - TM)}` : 'Attention, boule de votre camp') + `, à ${(-target.p.z).toFixed(1).replace('.', ',')} m` : foe() ? `Visez le cochonnet, à ${(-jack.p.z).toFixed(1).replace('.', ',')} m` : 'Aucune boule à tirer, visez le cochonnet'); return; }
   const h = holder(), ask = mode ? '' : '\nPointer ou tirer ?'; status((h === null ? game.vide && game.last === TM ? 'Terrain vide, rejouez' : game.fmt > 1 ? 'À vous ou à un partenaire' : mode ? 'À vous de pointer' : 'À vous de jouer' : h ? (game.train ? `Boule ${teinte(1)} à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`) + ask);
 }
@@ -559,7 +560,8 @@ function myGift() { // mêmes conditions que edge() ; f : part de l'erreur de di
   if (c.key === 'fantasque') { const k = `${TM}/${game.mene}/${left}/${game.s}`; if (!game.mood || game.mood.k !== k) game.mood = { k, on: Math.random() < .5 }; return game.mood.on ? g(.45, 'Géniale : plus précise') : g(1.6, 'Distraite : moins précise'); }
   return null;
 }
-const drownUI = () => { const on = phase === 'aim' && !tossing && mode === 'tir' && !!jack && !!foe(); $('noyer').hidden = !on; if (on) $('noyer').textContent = target === jack ? 'Viser la boule' : 'Noyer le cochonnet'; };
+const drownUI = () => { const on = !tossing && !!jack && !!foe() && (phase === 'aim' && mode === 'tir' || phase === 'order' && !!game && game.fmt > 1); // sans boule en main, c'est une consigne pour les partenaires
+  $('noyer').hidden = !on; if (on) $('noyer').textContent = target === jack ? 'Viser la boule' : 'Noyer le cochonnet'; };
 const giftUI = () => { drownUI(); gift = phase === 'aim' && !tossing ? myGift() : null; $('serre').hidden = !gift; if (gift) $('serre').textContent = gift.t; };
 function edge(team, i, k, t) { // imprécision du lancer (1 = moyenne, plus petit = plus précis) et atout utilisé
   const id = castOf(team, i), c = CHARS[id], left = game.hand[team][i], led = holder() === 1 - team; let m = 1.9 - .15 * (k ? c.tir : c.point), on = 1;
@@ -713,7 +715,7 @@ addEventListener('keyup', e => { if (e.key === ' ' && charge >= 0 && phase === '
 
 // ---------- Commandes ----------
 for (const m of ['point', 'tir']) $(m).onclick = () => { audio(); if (phase === 'aim') { if (m === 'tir' && !(target && target.team === 1 - TM && !target.dead)) pick(); near = false; setMode(m); } $(m).blur(); };
-$('noyer').onclick = () => { audio(); if (phase === 'aim' && !tossing) { if (target === jack) pick(); else target = jack; setMode('tir'); } $('noyer').blur(); };
+$('noyer').onclick = () => { audio(); if ((phase === 'aim' || phase === 'order') && !tossing) { if (target === jack) pick(); else target = jack; setMode(phase === 'order' && target !== jack ? null : 'tir'); } $('noyer').blur(); };
 $('keep').onclick = () => { audio(); if ((phase === 'aim' || phase === 'order') && !tossing) pass = { keep: true }; };
 $('map').onclick = () => { near = !near; $('map').blur(); };
 $('menu').onclick = () => { leave(); clear(); look('home'); show('home'); };
