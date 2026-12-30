@@ -21,7 +21,7 @@ const keep = () => { try { localStorage.setItem('petanque', JSON.stringify({ opt
 let saved = store.game || null;
 
 // ---------- État ----------
-let run = 0, screen = 'home', phase = 'idle', mode = 'point', near = false;
+let run = 0, screen = 'home', phase = 'idle', mode = null /* 'point' ou 'tir', à choisir avant chaque lancer */, near = false;
 let game = null, jack = null, balls = [], shot = null, target = null, waiters = [], clock = 0, slow = 0, keyAim = 0, charge = -1, tossing = false, pass = null, fast = false, actor = null;
 
 // ---------- Rendu ----------
@@ -237,7 +237,7 @@ const holder = () => { const l = live(); return l.length ? l[0].team : null; };
 const fmt = d => { const c = Math.max(0, Math.round((d - BR - JR) * 100)); return c < 100 ? c + '\u00a0cm' : (c / 100).toFixed(2).replace('.', ',') + '\u00a0m'; };
 const say = async (t, s = '', big) => { const e = $('say'); e.firstElementChild.textContent = t; e.lastElementChild.textContent = s; e.lastElementChild.hidden = !s; e.className = big ? 'on big' : 'on'; };
 const hush = () => { $('say').className = ''; };
-const status = t => { $('status').textContent = t; $('status').className = t.includes('\n') ? 'low' : ''; $('status').hidden = !t; };
+const status = t => { $('status').textContent = t; $('status').className = !t.includes('\n') ? '' : $('foot').hidden ? 'low' : 'deux'; $('status').hidden = !t; };
 let TM = 0; // camp du joueur qui tient le téléphone : toujours 0 contre l'ordinateur, 0 ou 1 quand on joue à deux
 const castOf = (team, i) => game.cast[team][i], nameOf = (team, i) => game.duo && !i ? game.nm[team] : CHARS[castOf(team, i)].name;
 const deNom = n => (/^[OAEIUÉÈÊH]/i.test(n) ? 'd’' : 'de ') + n, camp = t => game.fmt > 1 ? 'l’équipe ' + deNom(game.nm[t]) : game.nm[t], Camp = t => camp(t).replace(/^l’/, 'L’'); // à deux : le nom de chaque camp
@@ -249,7 +249,7 @@ const deal = () => { const n = game.train ? 1 : PER[game.fmt]; game.hand = [0, 1
 const roleOf = i => game.role[i] || 'm';
 const count = () => { game.left = game.hand.map(h => h.reduce((a, b) => a + b, 0)); };
 
-function clear() { run++; waiters = []; all().forEach(drop); balls = []; jack = shot = target = null; graine = 0; dents.forEach(d => d.visible = false); Object.values(people).forEach(r => r.visible = false); hand.visible = false; near = false; slow = 0; hush(); charge = -1; drag = null; tossing = fast = false; pass = null; cut(); $('mates').hidden = $('keep').hidden = $('noyer').hidden = $('tour').hidden = true; phase = 'idle'; }
+function clear() { run++; waiters = []; all().forEach(drop); balls = []; jack = shot = target = null; graine = 0; dents.forEach(d => d.visible = false); Object.values(people).forEach(r => r.visible = false); hand.visible = false; near = false; slow = 0; hush(); charge = -1; drag = null; tossing = fast = false; pass = null; cut(); $('mates').hidden = $('keep').hidden = $('noyer').hidden = $('tour').hidden = true; if (coin) coin.visible = false; phase = 'idle'; }
 function hudScore() {
   giftUI();
   $('sme').textContent = game.train ? game.st.carreau : game.s[0]; $('sop').textContent = game.train ? game.st.palet : game.s[1];
@@ -267,10 +267,39 @@ function show(name) {
 function start(train, from) {
   clear(); TM = 0; setTerrain(opt.ter); show('play'); $('status').hidden = $('foot').hidden = $('gauge').hidden = $('hint').hidden = $('mark').hidden = true; $('last').hidden = true;
   if (from) { opt.lvl = from.lvl; opt.to = from.to; opt.fmt = from.fmt || 1; opt.duo = from.net ? 2 : from.duo ? 1 : 0; game = { ...from, fmt: opt.fmt, role: from.role || crew(opt.fmt, 1, 0), cast: from.cast || lineup(opt.fmt, [3, 4], [0, 1, 2].map(k => (from.lvl + k) % 3)), luck: { ...from.luck }, s: [...from.s], hand: (from.hand || from.left.map(n => [n])).map(h => [...h]), st: { ...from.st }, st2: { ...(from.st2 || from.st) }, turn: null }; count(); delete game.jack; delete game.balls; if (from.jack) { const lim = x => clamp(x, .1 - FIELD.x, FIELD.x - .1); jack = mk(-1, lim(from.jack.x), from.jack.z, JR); balls = from.balls.map(q => { const b = mk(q.t, lim(q.x), q.z); if (q.d) { b.dead = true; b.fade = 0; b.mesh.visible = false; } spinMesh(b, 0); return b; }); spinMesh(jack, 0); } }
-  else game = { train, lvl: opt.lvl, to: opt.to, fmt: train ? 1 : opt.fmt, role: crew(train ? 1 : opt.fmt, opt.pt, opt.ti), cast: lineup(train ? 1 : opt.fmt, opt.wi, opt.vs), luck: {}, me: opt.me, s: [0, 0], first: 0, last: null, mene: 1, st: { carreau: 0, palet: 0, tir: 0 } };
+  else game = { train, lvl: opt.lvl, to: opt.to, fmt: train ? 1 : opt.fmt, role: crew(train ? 1 : opt.fmt, opt.pt, opt.ti), cast: lineup(train ? 1 : opt.fmt, opt.wi, opt.vs), luck: {}, me: opt.me, s: [0, 0], first: train ? 0 : +(Math.random() < .5), toss: !train, last: null, mene: 1, st: { carreau: 0, palet: 0, tir: 0 } };
   if (!from && !train && opt.duo === 1) { const c = [opt.d1, opt.d2]; Object.assign(game, { duo: true, nm: c.map((_, t) => duoName(t)), me: c[0], me2: c[1], turn: null, role: ['m', 'm', 'm'], cast: [[null, ...opt.wd.slice(0, opt.fmt - 1)], [null, ...opt.vd.slice(0, opt.fmt - 1)]], st2: { carreau: 0, palet: 0, tir: 0 } }); }
   if (!from) deal(); setSide(sideOf()); hudScore(); (train ? training() : match(!!from && !!jack)).catch(e => console.error(e));
 }
+
+// ---------- Pièce : qui commence ----------
+let coin = null;
+function makeCoin() { // face argentée pour l'équipe 1, cuivrée pour l'équipe 2, comme leurs boules
+  const face = (k, a, b, ink) => {
+    const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'), g = x.createLinearGradient(90, 40, 420, 480); g.addColorStop(0, a); g.addColorStop(.5, b); g.addColorStop(1, a); x.fillStyle = g; x.fillRect(0, 0, 512, 512);
+    x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = 9; x.beginPath(); x.arc(256, 256, 226, 0, 7); x.stroke(); for (let i = 0; i < 48; i++) { const w = i * Math.PI / 24; x.beginPath(); x.arc(256 + Math.cos(w) * 207, 256 + Math.sin(w) * 207, 4.5, 0, 7); x.fill(); }
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.font = '400 66px "Bowlby One", Figtree, sans-serif'; x.fillText('ÉQUIPE', 256, 186); x.font = '400 230px "Bowlby One", Figtree, sans-serif'; x.fillText(k, 256, 392);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; const m = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: C(0xffffff), emissiveIntensity: .42, metalness: .25, roughness: .4 })); return m;
+  };
+  const g = new THREE.Group(), a = face('1', '#f3f6fa', '#c3ccd8', '#174f9c'), b = face('2', '#f3b98d', '#d0804c', '#5b2a12'), e = new THREE.Mesh(new THREE.CylinderGeometry(1.03, 1.03, .13, 64, 1), new THREE.MeshStandardMaterial({ color: C(0xd9a63a), emissive: C(0x7a5510), emissiveIntensity: .5, metalness: .5, roughness: .35 }));
+  e.rotation.x = Math.PI / 2; a.position.z = .068; b.position.z = -.068; b.rotation.x = Math.PI; g.add(e, a, b); g.visible = false; camera.add(g); return g;
+}
+function ting(f, vol, len) { if (!ac || !opt.sound) return; const t = ac.currentTime; for (const [k, v] of [[1, 1], [2.76, .45], [5.4, .2]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * k; g.gain.setValueAtTime(vol * v, t); g.gain.exponentialRampToValueAtTime(.0001, t + len / k ** .4); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len); } }
+async function coinToss() { // le sort est déjà tiré (game.first) ; la pièce monte, tourne, retombe et le montre
+  const w = game.first, solo = !game.duo, team = game.fmt > 1; coin = coin || makeCoin(); look('player'); const v = goal(); cam.p.copy(v.p); cam.l.copy(v.l); cam.f = v.f; cam.ty = v.ty;
+  status(solo ? team ? `Équipe 1 : la vôtre\nÉquipe 2 : celle ${deNom(chief())}` : `Équipe 1 : vous\nÉquipe 2 : ${chief()}` : `Équipe 1 : ${game.nm[0]}\nÉquipe 2 : ${game.nm[1]}`); await wait(.7);
+  const t0 = clock, T = 2.3, turns = 2 * Math.PI * 7 + (w ? Math.PI : 0), D = 1.3; ting(2100, .09, .9); coin.visible = true;
+  const rad = .15 * H * Math.min(1, camera.aspect * 1.7), mid = Math.min(H - rad - 8, Math.max(H * .55, (H <= 560 ? H * .14 : Math.max(H * .27, 206)) + 96 + rad)), low = 1 - 2 * mid / H; // sous le texte du résultat, quelle que soit la taille de l'écran
+  await until(() => {
+    const k = clamp((clock - t0) / T, 0, 1), s = Math.tan(cam.f * Math.PI / 360) * D, z = Math.min(1, camera.aspect * 1.7), up = k < .72 ? lerp(-1.3 - low, 0, k / .72) + Math.sin(Math.min(1, k / .72) * Math.PI) * (.92 - low) : 0, b = clamp((k - .72) / .28, 0, 1); // monte du bas de l'écran, retombe au milieu, finit de tourner
+    coin.position.set(0, (up + low) * s, -D); coin.scale.setScalar(s * z * lerp(.2, .3, clamp(k / .8, 0, 1)) * (1 + Math.sin(b * Math.PI) * .06)); coin.rotation.set(turns * (1 - (1 - k) ** 2.2), 0, Math.sin(k * 9) * .12 * (1 - k)); return k >= 1;
+  });
+  ting(1500, .07, 1.1); say(`Équipe ${w + 1}`, solo ? w ? `${team ? 'L’équipe ' + deNom(chief()) : chief()} commence` : team ? 'Votre équipe commence' : 'Vous commencez' : `${Camp(w)} commence`);
+  await wait(2); hush(); status(''); coin.visible = false; fast = false; game.toss = false;
+}
+const tirage = (n, old) => { // à distance : les deux téléphones calculent le même tirage, à partir de l'heure de création donnée par le relais
+  const i = net.d && net.d.i; if (!i || !(i.v > 1)) return old; let h = i.t % 4294967296 ^ Math.imul(n + 1, 0x9e3779b1); h = Math.imul(h ^ h >>> 16, 0x85ebca6b); h = Math.imul(h ^ h >>> 13, 0xc2b2ae35); return (h ^ h >>> 16) & 1;
+};
 
 async function throwJack(who) { // celui qui a gagné la mène précédente lance le cochonnet, et recommence s'il est mal placé
   for (;;) {
@@ -286,7 +315,7 @@ function inHand(m, team) { m.material = team < 0 ? jackMat : MAT[team]; m.scale.
 let net = null; // le salon ouvert, s'il y en a un
 const leave = () => { if (net) { net.close(); net = null; } $('lien').hidden = true; };
 const faceOf = t => { const n = game.nm[t].toLowerCase(), i = CHARS.findIndex(c => c.name.toLowerCase() === n); return i >= 0 ? i : [...n].reduce((a, c) => a + c.charCodeAt(0), t) % 7; }; // silhouette de l'autre joueur : le personnage du même prénom, sinon un joueur du village
-const netGame = (nm, to, me, n = 0, first = 0) => ({ train: false, duo: true, net: { code: net.code, me }, nm, me: null, me2: null, n, start: first, turn: null, lvl: opt.lvl, to, fmt: 1, role: ['m'], cast: [[null], [null]], luck: {}, s: [0, 0], first, last: null, mene: 1, hand: [[3], [3]], left: [3, 3], st: { carreau: 0, palet: 0, tir: 0 }, st2: { carreau: 0, palet: 0, tir: 0 } });
+const netGame = (nm, to, me, n = 0, first = 0) => ({ train: false, duo: true, net: { code: net.code, me }, nm, me: null, me2: null, n, start: first, toss: true, turn: null, lvl: opt.lvl, to, fmt: 1, role: ['m'], cast: [[null], [null]], luck: {}, s: [0, 0], first, last: null, mene: 1, hand: [[3], [3]], left: [3, 3], st: { carreau: 0, palet: 0, tir: 0 }, st2: { carreau: 0, palet: 0, tir: 0 } });
 const pack = () => ({ j: jack && !jack.dead ? [jack.p.x, jack.p.z] : 0, b: balls.map(b => [b.p.x, b.p.z, b.dead ? 1 : 0]) });
 function unpack(q) { // position officielle, la même sur les deux téléphones
   const at = (b, x, z, dead) => { b.v.set(0, 0, 0); b.air = b.on = false; b.guide = null; b.fade = 0; b.dead = !!dead; if (!dead) { b.p.set(x, b.r, z); b.mesh.visible = true; b.mesh.scale.setScalar(b.r); } else b.mesh.visible = false; b.q = null; spinMesh(b, 0); };
@@ -326,10 +355,10 @@ async function online(from, code, me) { // rouvrir le salon avant de reprendre u
   if (S.shutdown) { $('lient').textContent = 'Cette partie est terminée ou a été effacée.'; saved = null; keep(); net.close(); net = null; return; }
   $('lien').hidden = true; start(false, from);
 }
-function again() { // revanche : le premier qui appuie prévient l'autre, et c'est l'autre qui commence la partie suivante
+function again() { // revanche : le premier qui appuie prévient l'autre ; on relance la pièce
   $('again').disabled = true; $('again').textContent = 'On attend…'; net.send('e', game.n, { k: 'n' });
 }
-async function rematch() { const g = game, S = net; $('again').disabled = false; await until(() => { if (S.shutdown) { $('again').hidden = true; return false; } return !!S.get('e', g.n); }); start(false, netGame(g.nm, g.to, g.net.me, g.n + 1, 1 - g.start)); }
+async function rematch() { const g = game, S = net; $('again').disabled = false; await until(() => { if (S.shutdown) { $('again').hidden = true; return false; } return !!S.get('e', g.n); }); start(false, netGame(g.nm, g.to, g.net.me, g.n + 1, tirage(g.n + 1, 1 - g.start))); }
 
 async function handover(t) { // à deux : on se passe le téléphone, et on regarde le jeu avant de se dire prêt
   if (!game.duo || game.turn === t) { TM = t; return; }
@@ -358,6 +387,7 @@ function ground() { // qui marquerait, et combien, si la mène s'arrêtait maint
 const sealed = () => { const { w, pts } = ground(); return w !== null && game.left[1 - w] === 0 && game.s[w] + pts >= game.to; }; // l'autre camp n'a plus de boule et le compte y est
 async function match(resumed) {
   if (game.net && !resumed) save();
+  if (game.toss && !resumed) await coinToss();
   while (Math.max(...game.s) < game.to) {
     if (!resumed) {
       balls.forEach(drop); balls = []; if (jack) drop(jack); jack = null; dents.forEach(d => d.visible = false); deal(); game.last = null; game.vide = false; hudScore(); $('foot').hidden = true;
@@ -392,7 +422,6 @@ async function match(resumed) {
   look('home'); $('again').textContent = 'Rejouer'; $('again').disabled = $('again').hidden = false; show('end'); if (game.net) rematch();
 }
 async function training() {
-  mode = 'tir';
   for (;;) {
     all().forEach(drop); balls = []; dents.forEach(d => d.visible = false);
     jack = mk(-1, rnd(-1.1, 1.1), -rnd(6.2, 8.6), JR); const a = rnd(6.28), d = rnd(.25, .55);
@@ -405,9 +434,9 @@ const foe = () => live(1 - TM)[0], menace = () => { const f = foe(); return !!f 
 async function myThrow() {
   look('player'); await until(() => cam.p.z < .4 && cam.p.z > -.4); // d'abord revenir dans le cercle
   const mine = game.hand[TM][0] > 0; pass = null; phase = mine ? 'aim' : 'order'; pick(); // sans boule en main, on désigne seulement un partenaire
-  const role = roleOf(0); setMode(!foe() ? 'point' : game.fmt > 1 ? menace() && role !== 'p' ? 'tir' : 'point' : mode); // jamais « tirer » par défaut sans boule adverse
+  setMode(null); // rien n'est choisi d'avance : le joueur appuie sur Pointer ou Tirer avant chaque lancer
   inHand(held, TM); held.position.y = 0; hand.visible = held.visible = mine; handT = 0; handGo = mine ? -1 : 9;
-  $('foot').hidden = $('gauge').hidden = !mine; $('hint').hidden = opt.seen || !mine; $('fill').style.height = 0; keyAim = 0; tell();
+  $('foot').hidden = $('gauge').hidden = !mine; $('hint').hidden = true; $('fill').style.height = 0; keyAim = 0; tell();
   const g = ground(); $('keep').hidden = game.train || g.w !== TM || game.left[1 - TM] > 0; $('keep').textContent = `Garder ${g.pts > 1 ? `les ${g.pts} points` : 'le point'}`; // plus de boule en face : on peut s'arrêter là
   let led = false; await until(() => { if (phase === 'aim') led = holder() === 1 - TM; return phase === 'fly' || pass; });
   if (pass) { drag = null; charge = -1; near = false; phase = 'idle'; $('foot').hidden = $('gauge').hidden = $('hint').hidden = $('mates').hidden = $('keep').hidden = $('noyer').hidden = true; return pass; }
@@ -429,11 +458,14 @@ function tell() {
   giftUI(); if (phase !== 'aim' && phase !== 'order' || tossing) return;
   mates(); if (phase === 'order') { status('À quel partenaire de jouer ?'); return; }
   if (mode === 'tir') { status(target && target !== jack ? (target.team === 1 - TM ? `Visez la boule ${TM ? 'argentée' : 'cuivrée'}` : 'Attention, boule de votre camp') + `, à ${(-target.p.z).toFixed(1).replace('.', ',')} m` : foe() ? `Visez le cochonnet, à ${(-jack.p.z).toFixed(1).replace('.', ',')} m` : 'Aucune boule à tirer, visez le cochonnet'); return; }
-  const h = holder(); status(h === null ? game.vide && game.last === TM ? 'Terrain vide, rejouez' : game.fmt > 1 ? 'À vous ou à un partenaire' : 'À vous de pointer' : h ? (game.train ? `Boule cuivrée à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`);
+  const h = holder(), ask = mode ? '' : '\nPointer ou tirer ?'; status((h === null ? game.vide && game.last === TM ? 'Terrain vide, rejouez' : game.fmt > 1 ? 'À vous ou à un partenaire' : mode ? 'À vous de pointer' : 'À vous de jouer' : h ? (game.train ? `Boule cuivrée à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`) + ask);
+}
+function choose() { // geste sans avoir choisi : la boule reste en main et les deux boutons se signalent
+  status('Choisissez d’abord :\nPointer ou Tirer'); const f = $('foot'); f.classList.remove('oubli'); void f.offsetWidth; f.classList.add('oubli');
 }
 function pick() { const l = jack ? foe() : null; target = l || jack; }
 function setMode(m) {
-  mode = m; $('point').setAttribute('aria-pressed', m === 'point'); $('tir').setAttribute('aria-pressed', m === 'tir');
+  mode = m; $('point').setAttribute('aria-pressed', m === 'point'); $('tir').setAttribute('aria-pressed', m === 'tir'); $('foot').className = m ? '' : 'choix'; if (phase === 'aim') $('hint').hidden = opt.seen || !m;
   if (jack) { const t = aimAt(); $('goal').className = ''; $('goal').style.height = ''; $('goal').style.bottom = gaugeAt(Math.hypot(t.p.x, t.p.z)) * 100 + '%'; $('goal').dataset.t = t === jack ? 'Cochonnet' : 'Cible'; }
   tell();
 }
@@ -441,6 +473,7 @@ const aimAt = () => !jack ? { p: V(0, 0, -8), r: JR } : mode === 'tir' && target
 const gaugeAt = d => clamp((d - DMIN) / (DMAX - DMIN), 0, 1);
 
 function shoot(power, X) { // power 0..1, un peu plus pour une cible au fond ; X : endroit visé par le doigt, en mètres à gauche (-) ou à droite (+), à la profondeur de la cible
+  if (!tossing && !mode) return choose();
   const t = aimAt(), from = held.getWorldPosition(V(0, 0, 0)); from.y = clamp(from.y, .75, 1.35); from.x = clamp(from.x, -.2, .2); from.z = clamp(from.z, -1.3, -.6);
   const yaw = Math.atan2(X - from.x, from.z - t.p.z), Dt = Math.hypot(t.p.x - from.x, from.z - t.p.z), md = tossing ? 'point' : mode, G = tossing ? null : gift;
   let D = lerp(DMIN, DMAX, power) + from.z; if (!tossing) D = Dt + (D - Dt) * (opt.aid ? md === 'tir' ? .5 : .7 : 1) * (G ? G.f : 1); if (G && G.max) D = clamp(D, Dt - G.max, Dt + G.max); D = Math.max(1.6, D); // l'aide ne touche que la distance
@@ -615,6 +648,7 @@ function placeHand(dt) {
 const cv = $('view');
 cv.addEventListener('pointerdown', e => {
   audio(); if (near && (phase === 'aim' || phase === 'order')) { near = false; return; }
+  if (coin && coin.visible) { fast = true; return; } // toucher l'écran accélère la pièce
   if (film) return cut(); // toucher l'écran coupe le ralenti
   if (phase !== 'aim' && screen === 'play' && actor && actor.visible) { fast = true; if (!opt.quick) { opt.quick = true; keep(); } return; }
   if (phase !== 'aim' || drag) return; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
@@ -642,6 +676,7 @@ const done = e => {
   const f = flick(), d = drag, moved = Math.hypot(e.clientX - d.x0, e.clientY - d.y0); $('fill').style.height = 0;
   if (e.type === 'pointercancel' || phase !== 'aim') { drag = null; return; }
   if (moved < 12 && e.timeStamp - d.t0 < 350) { drag = null; return tap(e.clientX, e.clientY); }
+  if (!mode && !tossing) { drag = null; return choose(); }
   if (f.up < .3 || f.dy < 30 || Math.abs(f.dx) > f.dy * 1.7) { drag = null; status('Glissez franchement vers le haut'); return; }
   // On prolonge le trait depuis la boule jusqu'à la profondeur de la cible : la boule part là où le doigt pointe
   const t = aimAt().p, ty = toScreen(V(t.x, 0, t.z)).y, bx = W / 2, by = toScreen(V(0, 1.1, -1.05)).y, px = bx + f.dx / f.dy * Math.max(120, Math.min(by, H * .85) - ty);
@@ -652,7 +687,7 @@ cv.addEventListener('pointerup', done); cv.addEventListener('pointercancel', don
 function tap(x, y) { // toucher une boule pour la choisir comme cible ; le cochonnet se vise avec son bouton
   if (tossing) return;
   let b = null, m = 46; for (const q of live()) { const s = toScreen(q.p), d = Math.hypot(s.x - x, s.y - y); if (d < m) { m = d; b = q; } }
-  if (b) { target = b; setMode('tir'); }
+  if (b && mode) { target = b; setMode('tir'); } else if (b && b.team === 1 - TM) { target = b; status('Boule repérée.\nAppuyez sur Tirer pour la viser'); } // sans choix fait, toucher une boule ne choisit pas à la place du joueur
 }
 addEventListener('keydown', e => {
   if (phase !== 'aim' || screen !== 'play') return; const k = e.key.toLowerCase();
@@ -687,14 +722,14 @@ $('creer').onclick = async () => {
   audio(); $('creer').disabled = $('entrer').disabled = true; loinMsg('Création de la partie…'); const to = opt.to, name = myName(); let S;
   try { S = await Salon.create({ n: name, to }); } catch (e) { loinUI(); return loinMsg(pas); }
   if ($('loin').hidden) return S.close(); net = S; S.open(); loinMsg(''); $('porte').hidden = true; $('salle').hidden = false; $('lecode').textContent = S.code;
-  const k = setInterval(() => { if (net !== S) return clearInterval(k); if (S.d && typeof S.d.j === 'string') { clearInterval(k); start(false, netGame([name, twin(S.d.j, name)], to, 0)); } }, 150);
+  const k = setInterval(() => { if (net !== S) return clearInterval(k); if (S.d && typeof S.d.j === 'string') { clearInterval(k); start(false, netGame([name, twin(S.d.j, name)], to, 0, 0, tirage(0, 0))); } }, 150);
 };
 const twin = (b, a) => b === a ? b.slice(0, 8) + ' 2' : b; // deux fois le même prénom
 $('entrer').onclick = async () => {
   audio(); const code = $('code').value; if (code.length < 4) return loinMsg('Le code a 4 lettres.'); $('creer').disabled = $('entrer').disabled = true; loinMsg('On rejoint la partie…'); let S;
   try { S = await Salon.join(code, myName()); } catch (e) { S = pas; }
   $('creer').disabled = $('entrer').disabled = false; if (typeof S === 'string') return loinMsg(S); if ($('loin').hidden) return S.close();
-  net = S; S.open(); const k = setInterval(() => { if (net !== S) return clearInterval(k); if (S.d && S.d.i) { clearInterval(k); start(false, netGame([S.d.i.n, twin(myName(), S.d.i.n)], S.d.i.to, 1)); } }, 150);
+  net = S; S.open(); const k = setInterval(() => { if (net !== S) return clearInterval(k); if (S.d && S.d.i) { clearInterval(k); start(false, netGame([S.d.i.n, twin(myName(), S.d.i.n)], S.d.i.to, 1, 0, tirage(0, 0))); } }, 150);
 };
 $('envoi').onclick = () => { const text = `Rejoins-moi à la pétanque ! Code de la partie : ${net.code}`, url = location.origin + location.pathname + '?code=' + net.code; if (navigator.share) navigator.share({ text, url }).catch(() => {}); else if (navigator.clipboard) navigator.clipboard.writeText(text + '\n' + url).then(() => { $('envoi').textContent = 'Copié'; }, () => {}); };
 $('back5').onclick = () => { if (net) Salon.write(net.code, undefined, 'DELETE').catch(() => {}); leave(); if ($('salle').hidden) panel('main'); else loinUI(); };
@@ -780,11 +815,30 @@ const mc = $('map').querySelector('canvas'), mg = mc.getContext('2d');
 function minimap() {
   $('map').hidden = !jack || jack.dead; if (!jack) return; $('mapt').textContent = near ? 'Revenir' : 'Aller voir';
   const R = 104, far = live().slice(0, 4).reduce((m, b) => Math.max(m, dist(b)), .7), sc = 92 / clamp(far + .15, .9, 2);
-  mg.fillStyle = '#dcc194'; mg.fillRect(0, 0, 208, 208); mg.strokeStyle = '#a98656'; mg.lineWidth = 2;
+  mg.setTransform(1.5, 0, 0, 1.5, 0, 0); mg.fillStyle = '#dcc194'; mg.fillRect(0, 0, 208, 208); mg.strokeStyle = '#a98656'; mg.lineWidth = 2;
   for (const r of [.5, 1, 1.5]) { mg.beginPath(); mg.arc(R, R, r * sc, 0, 7); mg.stroke(); }
-  const dot = (p, r, c, s) => { mg.beginPath(); mg.arc(R + (p.x - jack.p.x) * sc, R + (p.z - jack.p.z) * sc, r, 0, 7); mg.fillStyle = c; mg.fill(); mg.lineWidth = 3; mg.strokeStyle = s; mg.stroke(); };
-  for (const b of balls) if (!b.dead && b.p.z < -2) dot(b.p, Math.max(9, BR * sc), b.team ? '#c9713f' : '#eef3f8', b.team ? '#5b2a12' : '#174f9c');
-  dot(jack.p, 6, '#ff4a12', '#7a1d00');
+  // chaque boule porte son rang (1 : elle a le point). Les ronds sont plus gros que les vraies boules, pour lire le numéro : on les écarte un peu quand ils se chevauchent
+  const L = ranked().map((b, i) => ({ b, n: i + 1, x: (b.p.x - jack.p.x) * sc, y: (b.p.z - jack.p.z) * sc })), r = 17;
+  for (let k = 0; k < 30; k++) {
+    for (const a of L) for (const c of L) if (c.n > a.n) { let dx = c.x - a.x, dy = c.y - a.y, d = Math.hypot(dx, dy); if (d < 2 * r) { if (d < .01) { dx = 1; dy = 0; d = 1; } const o = (2 * r - d) / d; a.x -= dx * o * .15; a.y -= dy * o * .15; c.x += dx * o * .85; c.y += dy * o * .85; /* la mieux placée bouge le moins */ } }
+    for (const a of L) { const d = Math.hypot(a.x, a.y) || .01; if (d < r + 8) { a.x *= (r + 8) / d; a.y *= (r + 8) / d; } }
+  }
+  mg.textAlign = 'center'; mg.textBaseline = 'middle';
+  for (const { b, n, x, y } of L.reverse()) {
+    mg.beginPath(); mg.arc(R + x, R + y, r - 1.5, 0, 7); mg.fillStyle = b.team ? '#e79a68' : '#f3f7fb'; mg.fill(); mg.lineWidth = n === 1 ? 5 : 3; mg.strokeStyle = b.team ? '#5b2a12' : '#174f9c'; mg.stroke();
+    mg.fillStyle = b.team ? '#3a1605' : '#0f2f63'; mg.font = `700 ${n > 9 ? 22 : 26}px Figtree, sans-serif`; mg.fillText(n, R + x, R + y + 1.5);
+  }
+  mg.beginPath(); mg.arc(R, R, 6, 0, 7); mg.fillStyle = '#ff4a12'; mg.fill(); mg.lineWidth = 3; mg.strokeStyle = '#7a1d00'; mg.stroke();
+}
+const ranked = () => live().filter(b => !b.air && b.p.z < -2); // les boules posées, de la plus proche du cochonnet à la plus loin
+const tags = [];
+function ranks() { // vue de près : le même numéro, au milieu de chaque vraie boule
+  const L = near && jack && !jack.dead && cam.p.z < -1.5 ? ranked() : [];
+  while (tags.length < L.length) { const e = document.createElement('b'); $('nums').append(e); tags.push(e); }
+  tags.forEach((e, i) => {
+    const b = L[i], s = b && toScreen(b.p); e.hidden = !b || s.z > 1; if (e.hidden) return; const k = Math.hypot(b.p.x - cam.p.x, b.p.y - cam.p.y, b.p.z - cam.p.z), px = b.r / k / Math.tan(cam.f * Math.PI / 360) * H / 2;
+    if (e.textContent !== String(i + 1)) e.textContent = i + 1; e.className = b.team ? 'o' : ''; e.style.fontSize = Math.max(15, px * 1.15) + 'px'; e.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-50%)`;
+  });
 }
 
 // ---------- Boucle ----------
@@ -804,7 +858,7 @@ function frame(now) {
   placeHand(real); world.feet.visible = cam.p.z < 2 && phase !== 'rival' && view !== 'watch' && view !== 'home';
   camera.updateMatrixWorld();
   if (screen === 'play') {
-    minimap(); const t = (phase === 'aim' || phase === 'order') && jack ? aimAt() : null; $('mark').hidden = !t; $('kaim').hidden = phase !== 'aim' || !keyAim || near;
+    minimap(); ranks(); $('status').style.visibility = near ? 'hidden' : ''; const t = (phase === 'aim' || phase === 'order') && jack && !(near && mode !== 'tir') ? aimAt() : null; $('mark').hidden = !t; $('kaim').hidden = phase !== 'aim' || !keyAim || near;
     if (!$('kaim').hidden) { const s = toScreen(V(keyAim, 0, aimAt().p.z)); $('kaim').style.transform = `translate(${s.x}px,${s.y}px)`; }
     if (t) { const s = toScreen(V(t.p.x, t.r * 2, t.p.z)); $('mark').style.transform = `translate(${s.x}px,${s.y + Math.sin(clock * 4) * 2}px)`; }
   }

@@ -65,6 +65,9 @@ button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 .mode svg{display:block;width:76px;height:36px;margin:0 auto 6px}
 .mode small{display:block;font-size:13px;font-weight:500;margin-top:3px}
 .mode[aria-pressed=true]{background:var(--sun);transform:translateY(-5px)}
+#hud:has(#foot.choix:not([hidden])) #goal::after{visibility:hidden}
+#foot.choix .mode{box-shadow:0 0 0 3px var(--sun),0 5px 14px #0d1c304d}
+#foot.oubli .mode{animation:oubli .5s 2}@keyframes oubli{0%,100%{transform:none}50%{transform:translateY(-12px);background:#fff1c4}}
 #noyer{position:absolute;left:12px;top:142px;background:var(--paper);border-radius:12px;padding:0 14px;font-size:15px;box-shadow:0 5px 14px #0d1c304d}#keep:not([hidden])~#noyer{top:196px}
 #keep{position:absolute;left:12px;top:142px;background:var(--sun);border:2px solid #fff;border-radius:12px;padding:0 16px;box-shadow:0 5px 14px #0d1c304d}
 #mates{position:absolute;right:12px;bottom:138px;width:126px;display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -73,12 +76,13 @@ button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 #mates button.sug{background:#fff;color:var(--deep);border-color:var(--sun)}
 #mates button:disabled{opacity:.45;cursor:default}
 #status{position:absolute;left:50%;bottom:min(40%,330px);transform:translateX(-50%);width:max-content;max-width:calc(100% - 110px);background:#fffdf6eb;border-radius:20px;padding:6px 15px;font-weight:700;font-size:15px;text-align:center;white-space:pre-line}
-#status.low{bottom:72px}
+#status.low{bottom:72px}#status.deux{bottom:calc(min(40%,330px) - 26px)}
 #gauge{position:absolute;left:18px;bottom:152px;height:24%;width:16px;border-radius:9px;background:#0d1c3080;box-shadow:0 0 0 2.5px var(--paper)}
 #fill{position:absolute;left:0;right:0;bottom:0;height:0;border-radius:9px;background:linear-gradient(0deg,#ffe27a,#f59b23 60%,var(--red))}
 #goal,#last{position:absolute;left:-4px;width:24px;height:4px;margin-bottom:-2px;border-radius:2px;background:#fff}
 #last{background:var(--red)}
 #goal::after{content:attr(data-t);position:absolute;left:31px;top:-9px;font-size:13px;font-weight:700;color:#fff;text-shadow:0 1px 4px #000c,0 0 2px #000a;white-space:nowrap}
+#nums{position:absolute;inset:0;overflow:hidden;pointer-events:none}#nums b{position:absolute;left:0;top:0;font:400 20px/1 "Bowlby One",Figtree,sans-serif;color:#0f2f63;-webkit-text-stroke:4px #fff;paint-order:stroke fill}#nums b.o{color:#4a1c06}
 #mark,#kaim{position:absolute;left:0;top:0;width:0;height:0}
 #mark::before{content:"";position:absolute;left:-9px;top:-30px;border:9px solid transparent;border-top:13px solid var(--sun);filter:drop-shadow(0 2px 2px #0008)}
 #kaim::before{content:"";position:absolute;left:-7px;top:-7px;width:14px;height:14px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 4px #000a}
@@ -172,7 +176,8 @@ label{display:block;font-weight:700;margin:0 0 5px}
       <button class="ico" id="menu" aria-label="Retour au menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
     </div>
   </div>
-  <button id="map"><canvas width="208" height="208"></canvas><span id="mapt">Aller voir</span></button>
+  <button id="map"><canvas width="312" height="312"></canvas><span id="mapt">Aller voir</span></button>
+  <div id="nums" aria-hidden="true"></div>
   <div id="mark" hidden></div><div id="kaim" hidden></div>
   <div id="gauge" hidden><div id="fill"></div><div id="last" hidden></div><div id="goal" data-t="Cochonnet"></div></div>
   <div id="status" role="status"></div>
@@ -181,7 +186,7 @@ label{display:block;font-weight:700;margin:0 0 5px}
   <button id="noyer" hidden></button>
   <div id="mates" hidden></div>
   <div id="foot" hidden>
-    <button class="mode" id="point" aria-pressed="true"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 31Q30 -18 52 31" stroke-dasharray="1 5.5"/><path d="M2 34h72" opacity=".35"/><circle cx="57" cy="29" r="4.5" fill="currentColor"/><circle cx="69" cy="31" r="1.8" fill="#d8432b" stroke="#d8432b"/></svg>Pointer<small>en cloche</small></button>
+    <button class="mode" id="point" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 31Q30 -18 52 31" stroke-dasharray="1 5.5"/><path d="M2 34h72" opacity=".35"/><circle cx="57" cy="29" r="4.5" fill="currentColor"/><circle cx="69" cy="31" r="1.8" fill="#d8432b" stroke="#d8432b"/></svg>Pointer<small>en cloche</small></button>
     <button class="mode" id="tir" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 14Q32 10 52 23"/><path d="M4 21h14M8 27h16" opacity=".5"/><path d="M2 34h72" opacity=".35"/><circle cx="56" cy="26" r="4.5" fill="currentColor"/><circle cx="67" cy="29" r="4.5" fill="#c9713f" stroke="#c9713f"/></svg>Tirer<small>tendu et fort</small></button>
   </div>
   <div id="tour" class="panel sign" role="status" hidden><h2></h2><p></p><button class="go" id="ready">Je suis prêt</button></div>
@@ -189,7 +194,7 @@ label{display:block;font-weight:700;margin:0 0 5px}
   <div id="say"><b></b><span></span></div>
 </div>
 
-<button id="ver" data-v="14">Version 14</button>
+<button id="ver" data-v="15">Version 15</button>
 <div id="home" hidden>
   <h1>Pétanque<small id="where">sur la place du village</small></h1>
   <div class="panel sign" id="main">

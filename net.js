@@ -1,7 +1,7 @@
 // Partie à distance : chaque lancer passe par un relais (Firebase Realtime Database, en HTTP simple, sans bibliothèque).
 // Une partie = /p/CODE : i (création), j (invité), e/n (départ du lancer n), r/n (arrivée du lancer n), o/0 et o/1 (présence)
 const RELAIS = 'https://petanque-fe1d7-default-rtdb.europe-west1.firebasedatabase.app'; // adresse de la base, sans barre à la fin ; vide : le mode à distance n'est pas proposé
-const NET_V = 1; // à augmenter si le format des échanges change
+const NET_V = 2; // à augmenter si le format des échanges change
 class Salon {
   constructor(code, me) { this.code = code; this.me = me; this.d = null; this.up = false; this.gone = false; this.seen = 0; this.beat = 0; this.last = 0; this.url = `${RELAIS}/p/${code}`; }
   static code() { const A = 'BCDFGHJKLMNPRSTVWXZ', r = crypto.getRandomValues(new Uint32Array(4)); return [...r].map(x => A[x % A.length]).join(''); }
