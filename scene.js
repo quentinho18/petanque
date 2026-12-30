@@ -205,12 +205,31 @@ function makePerson(o) {
   return g;
 }
 
-function makeBoule(kind) { // 0 = acier clair, 1 = noire ; lisses, sans stries
-  const map = canvasTex(512, 256, (g, w, h) => { // à peine nuancées, pour qu'on les voie rouler
-    g.fillStyle = kind ? '#0b0c0f' : '#98a1ad'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 70; i++) { const x = rnd(w), y = rnd(h), r = rnd(14, 46), q = g.createRadialGradient(x, y, 0, x, y, r), k = Math.random() < .5 ? '255,255,255' : '10,12,20', a = rnd(.03, kind ? .07 : .1); q.addColorStop(0, `rgba(${k},${a})`); q.addColorStop(1, `rgba(${k},0)`); g.fillStyle = q; for (const d of [-w, 0, w]) { g.save(); g.translate(d, 0); g.fillRect(x - r, y - r, 2 * r, 2 * r); g.restore(); } }
+function makeBoule(kind) { // 0 = acier clair, lisse ; 1 = noire patinée, copiée sur la vraie boule du joueur : anthracite, usée par endroits jusqu'à l'acier, piquée de petits impacts
+  if (!kind) {
+    const map = canvasTex(512, 256, (g, w, h) => { // à peine nuancée, pour qu'on la voie rouler
+      g.fillStyle = '#98a1ad'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 70; i++) { const x = rnd(w), y = rnd(h), r = rnd(14, 46), q = g.createRadialGradient(x, y, 0, x, y, r), k = Math.random() < .5 ? '255,255,255' : '10,12,20', a = rnd(.03, .1); q.addColorStop(0, `rgba(${k},${a})`); q.addColorStop(1, `rgba(${k},0)`); g.fillStyle = q; for (const d of [-w, 0, w]) { g.save(); g.translate(d, 0); g.fillRect(x - r, y - r, 2 * r, 2 * r); g.restore(); } }
+    });
+    return new THREE.MeshPhongMaterial({ map, combine: THREE.MixOperation, reflectivity: .42, specular: C(0xffffff), shininess: 70 });
+  }
+  const w = 1024, h = 512, at = f => { const v = Math.acos(rnd(-1, 1)) / Math.PI; return { x: rnd(w), y: v * h, s: 1 / Math.max(.18, Math.sin(v * Math.PI)), t: rnd(6.28), e: rnd(.45, 1), k: Math.random(), ...f }; }; // s : compense l'étirement près des pôles
+  const many = (n, f) => Array.from({ length: n }, () => at(f())), clouds = many(170, () => ({ r: rnd(24, 90), a: rnd(.1, .32) })), mott = many(1500, () => ({ r: rnd(4, 17), a: rnd(.06, .3) })), pits = many(70, () => ({ r: rnd(2.5, 6.5), a: rnd(.25, .65) })), nicks = many(1300, () => ({ r: rnd(1, 4.2), a: rnd(.06, .32) }));
+  const put = (g, p, draw) => { for (const d of [-w, 0, w]) { if (p.x + d < -120 * p.s || p.x + d > w + 120 * p.s) continue; g.save(); g.translate(p.x + d, p.y); g.scale(p.s, 1); g.rotate(p.t); draw(); g.restore(); } };
+  const blob = (g, p, c, a) => put(g, p, () => { g.scale(1, p.e); const q = g.createRadialGradient(0, 0, 0, 0, 0, p.r); q.addColorStop(0, `rgba(${c},${a})`); q.addColorStop(1, `rgba(${c},0)`); g.fillStyle = q; g.fillRect(-p.r, -p.r, 2 * p.r, 2 * p.r); });
+  const nick = (g, p, c, a) => put(g, p, () => { g.strokeStyle = `rgba(${c},${a})`; g.lineWidth = .8 + p.k * 1.1; g.lineCap = 'round'; g.beginPath(); g.moveTo(-p.r, 0); g.quadraticCurveTo(0, (p.e - .7) * p.r * 2.4, p.r, 0); g.stroke(); }); // éclats minuscules, dans tous les sens
+  const map = canvasTex(w, h, g => {
+    g.fillStyle = '#293139'; g.fillRect(0, 0, w, h);
+    for (const p of clouds) blob(g, p, p.k < .4 ? '12,14,18' : p.k < .6 ? '66,50,45' : p.k < .85 ? '56,70,80' : '88,102,112', p.a);
+    for (const p of mott) blob(g, p, p.k < .5 ? '10,12,16' : p.k < .6 ? '84,66,58' : '92,108,118', p.a);
+    for (const p of nicks) nick(g, p, p.k < .35 ? '8,10,13' : '142,158,168', p.a * .55); for (const p of pits) blob(g, p, '6,7,10', p.a);
   });
-  return new THREE.MeshPhongMaterial({ map, combine: THREE.MixOperation, reflectivity: kind ? .07 : .42, specular: C(0xffffff), shininess: kind ? 90 : 70 });
+  const bump = canvasTex(w, h, g => { g.fillStyle = '#909090'; g.fillRect(0, 0, w, h); for (const p of mott) blob(g, p, p.k < .5 ? '0,0,0' : '255,255,255', p.a * .5); for (const p of pits) blob(g, p, '0,0,0', p.a); for (const p of nicks) nick(g, p, '0,0,0', p.a * .5); });
+  const wear = canvasTex(w, h, g => { g.fillStyle = '#6a6a6a'; g.fillRect(0, 0, w, h); for (const p of [...clouds, ...mott]) blob(g, p, p.k < .5 ? '0,0,0' : '255,255,255', p.a * 1.5); for (const p of nicks) nick(g, p, p.k < .35 ? '0,0,0' : '255,255,255', p.a); for (const p of pits) blob(g, p, '0,0,0', p.a); });
+  const m = new THREE.MeshPhongMaterial({ map, bumpMap: bump, bumpScale: .0005, specularMap: wear, combine: THREE.MixOperation, reflectivity: .07, specular: C(0x7d9db8), shininess: 8 });
+  m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <envmap_fragment>', `float ciel = max(0., inverseTransformDirection(normal, viewMatrix).y); outgoingLight += vec3(.1, .175, .24) * ciel * ciel * ciel * specularStrength * 2.;
+#include <envmap_fragment>`); }; // métal mat : le ciel s'y reflète en une grande tache diffuse, plus vive là où l'acier est à nu
+  return m;
 }
 
 function facade(w, h, o) {
