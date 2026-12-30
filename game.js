@@ -16,7 +16,7 @@ const PER = { 1: 3, 2: 3, 3: 2 };                      // boules par joueur en t
 const crew = (n, p, t) => n === 1 ? 'm' : [0, 1, 2].slice(0, n).map(i => i === p ? 'p' : i === t ? 't' : 'm').join(''); // rôles de notre équipe, le joueur en premier
 
 let store = {}; try { store = JSON.parse(localStorage.getItem('petanque') || '{}'); } catch (e) {}
-const opt = Object.assign({ lvl: 1, to: 13, fmt: 1, pt: 1, ti: 0, wi: [3, 4], vs: [1, 0, 2], me: ME, duo: 0, n1: '', n2: '', d1: null, d2: null, wd: [], vd: [], ter: 0, own: 0, aid: 1, sens: 1, sound: true, seen: false }, store.opt);
+const opt = Object.assign({ lvl: 1, to: 13, fmt: 1, pt: 1, ti: 0, wi: [3, 4], vs: [1, 0, 2], me: ME, duo: 0, n1: '', n2: '', d1: null, d2: null, wd: [], vd: [], ter: 0, col: 1, own: 0, aid: 1, sens: 1, sound: true, seen: false }, store.opt);
 const keep = () => { try { localStorage.setItem('petanque', JSON.stringify({ opt, game: saved })); } catch (e) {} };
 let saved = store.game || null;
 
@@ -33,7 +33,13 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadow
 const JACK = { min: 6, max: 10, side: 1.5 }; // zone valable du cochonnet, en mètres
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, .05, 200);
 scene.add(camera);
-const MAT = [makeBoule(0), makeBoule(1)], worlds = [];
+const MAT = [makeBoule(0), makeBoule(1), makeBoule(2)], worlds = [];
+let noir = 1; // l'équipe qui joue les boules noires ; l'autre a les argentées
+const matOf = (team, sign) => team < 0 ? jackMat : team !== noir ? MAT[0] : sign ? MAT[2] : MAT[1], teinte = t => t === noir ? 'noire' : 'argentée';
+const estQ = n => /^quentin(ho)?$/i.test((n || '').trim()), signe = t => t === noir && (game.duo ? estQ(game.nm[t]) : t === 0 && game.me === ME); // ses boules noires portent son surnom, seulement quand c'est lui qui les lance (jamais l'ordinateur)
+function couleurs() { // contre l'ordinateur ou côte à côte : le réglage. À distance, la même règle sur les deux téléphones : Quentin a les noires, sinon c'est l'invité
+  noir = game.net ? +!(estQ(game.nm[0]) && !estQ(game.nm[1])) : opt.col ? 0 : 1; $('lme').classList.toggle('o', !noir); $('lop').classList.toggle('o', !!noir);
+}
 let world = null;
 function setTerrain(i) { // 0 : le jardin, 1 : la place ; chaque décor est construit à sa première utilisation
   FIELD.x = i ? 2 : 1.5; JACK.side = FIELD.x - .5; $('where').textContent = i ? 'sur la place du village' : 'dans le jardin'; if (world && worlds[i] === world) return;
@@ -50,7 +56,7 @@ function setSide(f) { // 1 : on joue depuis l'autre bout. Le décor fait demi-to
 const jackMat = new THREE.MeshStandardMaterial({ color: C(0xff5a1f), roughness: .5, emissive: C(0xff3a00), emissiveIntensity: .25 });
 const sphere = new THREE.SphereGeometry(1, 40, 28);
 
-const hand = new THREE.Group(), grip = makeHand(), held = new THREE.Mesh(sphere, MAT[0]); held.scale.setScalar(BR); held.rotation.set(.5, .3, .4);
+const hand = new THREE.Group(), grip = makeHand(), held = new THREE.Mesh(sphere, MAT[0]); held.scale.setScalar(BR); held.rotation.set(-.25, -Math.PI / 2 + .1, 0);
 hand.add(grip, held); camera.add(hand); hand.visible = false;
 const people = {}; // personnages 3D, fabriqués à la demande
 function person(id) {
@@ -116,9 +122,9 @@ function clack(p, z, wood) { if (!ac || !opt.sound || p < .12) return; const v =
 function hit(f, vol, len, z) { if (!ac || !opt.sound) return; const t = ac.currentTime, s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; b.type = 'lowpass'; b.frequency.value = f; g.gain.setValueAtTime(vol * ear(z), t); g.gain.exponentialRampToValueAtTime(.0001, t + len); s.connect(b).connect(g).connect(ac.destination); s.start(t, rnd(1)); s.stop(t + len); }
 
 // ---------- Physique ----------
-function mk(team, x, z, r = BR) {
-  const m = new THREE.Mesh(sphere, team < 0 ? jackMat : MAT[team]); m.scale.setScalar(r); m.castShadow = true; m.rotation.set(rnd(6), rnd(6), 0); scene.add(m);
-  return { team, r, m: team < 0 ? .07 : .7, p: V(x, r, z), v: V(0, 0, 0), air: false, on: false, dead: false, mesh: m, spin: 0 };
+function mk(team, x, z, r = BR, sign = false) {
+  const m = new THREE.Mesh(sphere, matOf(team, sign)); m.scale.setScalar(r); m.castShadow = true; m.rotation.set(rnd(6), rnd(6), 0); scene.add(m);
+  return { team, sign, r, m: team < 0 ? .07 : .7, p: V(x, r, z), v: V(0, 0, 0), air: false, on: false, dead: false, mesh: m, spin: 0 };
 }
 const drop = b => scene.remove(b.mesh);
 const all = () => jack ? [jack, ...balls] : balls;
@@ -265,7 +271,7 @@ function hudScore() {
   $('score').classList.toggle('duo', !!game.duo); $('score').firstElementChild.textContent = game.duo ? game.nm[0] : game.train ? 'Carreaux' : game.fmt > 1 ? 'Nous' : 'Vous'; $('oname').textContent = game.duo ? game.nm[1] : game.train ? 'Palets' : game.fmt > 1 ? 'Eux' : chief();
   [['lme', 0], ['lop', 1]].forEach(([id, t]) => { $(id).hidden = !!game.train; $(id).innerHTML = game.hand[t].map((n, k) => Array.from({ length: PER[game.fmt] }, (_, i) => `<u class="${i < n ? '' : 'off'}${game.fmt > 1 && (!t || game.duo) && !k ? ' me' : ''}"></u>`).join('')).join(''); }); // cerclées de jaune : les vôtres
 }
-const snapBall = b => ({ t: b.team, x: +b.p.x.toFixed(4), z: +b.p.z.toFixed(4), d: b.dead });
+const snapBall = b => ({ t: b.team, q: +!!b.sign, x: +b.p.x.toFixed(4), z: +b.p.z.toFixed(4), d: b.dead });
 function save() { // instantané entre deux lancers
   if (!game || game.train) return;
   saved = { ...game, s: [...game.s], left: [...game.left], hand: game.hand.map(h => [...h]), st: { ...game.st }, st2: { ...game.st2 }, jack: jack && !jack.dead ? snapBall(jack) : null, balls: balls.map(snapBall) }; keep();
@@ -275,27 +281,27 @@ function show(name) {
 
 function start(train, from) {
   clear(); TM = 0; setTerrain(opt.ter); show('play'); $('status').hidden = $('foot').hidden = $('gauge').hidden = $('hint').hidden = $('mark').hidden = true; $('last').hidden = true;
-  if (from) { opt.lvl = from.lvl; opt.to = from.to; opt.fmt = from.fmt || 1; opt.duo = from.net ? 2 : from.duo ? 1 : 0; game = { ...from, fmt: opt.fmt, role: from.role || crew(opt.fmt, 1, 0), cast: from.cast || lineup(opt.fmt, [3, 4], [0, 1, 2].map(k => (from.lvl + k) % 3)), luck: { ...from.luck }, s: [...from.s], hand: (from.hand || from.left.map(n => [n])).map(h => [...h]), st: { ...from.st }, st2: { ...(from.st2 || from.st) }, turn: null }; count(); delete game.jack; delete game.balls; if (from.jack) { const lim = x => clamp(x, .1 - FIELD.x, FIELD.x - .1); jack = mk(-1, lim(from.jack.x), from.jack.z, JR); balls = from.balls.map(q => { const b = mk(q.t, lim(q.x), q.z); if (q.d) { b.dead = true; b.fade = 0; b.mesh.visible = false; } spinMesh(b, 0); return b; }); spinMesh(jack, 0); } }
+  if (from) { opt.lvl = from.lvl; opt.to = from.to; opt.fmt = from.fmt || 1; opt.duo = from.net ? 2 : from.duo ? 1 : 0; game = { ...from, fmt: opt.fmt, role: from.role || crew(opt.fmt, 1, 0), cast: from.cast || lineup(opt.fmt, [3, 4], [0, 1, 2].map(k => (from.lvl + k) % 3)), luck: { ...from.luck }, s: [...from.s], hand: (from.hand || from.left.map(n => [n])).map(h => [...h]), st: { ...from.st }, st2: { ...(from.st2 || from.st) }, turn: null }; count(); delete game.jack; delete game.balls; couleurs(); if (from.jack) { const lim = x => clamp(x, .1 - FIELD.x, FIELD.x - .1); jack = mk(-1, lim(from.jack.x), from.jack.z, JR); balls = from.balls.map(q => { const b = mk(q.t, lim(q.x), q.z, BR, !!q.q); if (q.d) { b.dead = true; b.fade = 0; b.mesh.visible = false; } spinMesh(b, 0); return b; }); spinMesh(jack, 0); } }
   else game = { train, lvl: opt.lvl, to: opt.to, fmt: train ? 1 : opt.fmt, role: crew(train ? 1 : opt.fmt, opt.pt, opt.ti), cast: lineup(train ? 1 : opt.fmt, opt.wi, opt.vs), luck: {}, me: opt.me, s: [0, 0], first: train ? 0 : +(Math.random() < .5), toss: !train, last: null, mene: 1, st: { carreau: 0, palet: 0, tir: 0 } };
   if (!from && !train && opt.duo === 1) { const c = [opt.d1, opt.d2]; Object.assign(game, { duo: true, nm: c.map((_, t) => duoName(t)), me: c[0], me2: c[1], turn: null, role: ['m', 'm', 'm'], cast: [[null, ...opt.wd.slice(0, opt.fmt - 1)], [null, ...opt.vd.slice(0, opt.fmt - 1)]], st2: { carreau: 0, palet: 0, tir: 0 } }); }
-  if (!from) deal(); setSide(sideOf()); hudScore(); (train ? training() : match(!!from && !!jack)).catch(e => console.error(e));
+  couleurs(); if (!from) deal(); setSide(sideOf()); hudScore(); (train ? training() : match(!!from && !!jack)).catch(e => console.error(e));
 }
 
 // ---------- Pièce : qui commence ----------
-let coin = null;
-function makeCoin() { // face argentée pour l'équipe 1, noire pour l'équipe 2, comme leurs boules
+let coin = null, coinN = 1;
+function makeCoin() { // une face argentée et une noire, chacune pour l'équipe qui joue ces boules
   const face = (k, a, b, ink) => {
     const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'), g = x.createLinearGradient(90, 40, 420, 480); g.addColorStop(0, a); g.addColorStop(.5, b); g.addColorStop(1, a); x.fillStyle = g; x.fillRect(0, 0, 512, 512);
     x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = 9; x.beginPath(); x.arc(256, 256, 226, 0, 7); x.stroke(); for (let i = 0; i < 48; i++) { const w = i * Math.PI / 24; x.beginPath(); x.arc(256 + Math.cos(w) * 207, 256 + Math.sin(w) * 207, 4.5, 0, 7); x.fill(); }
     x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.font = '400 66px "Bowlby One", Figtree, sans-serif'; x.fillText('ÉQUIPE', 256, 186); x.font = '400 230px "Bowlby One", Figtree, sans-serif'; x.fillText(k, 256, 392);
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; const m = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: C(0xffffff), emissiveIntensity: .42, metalness: .25, roughness: .4 })); return m;
   };
-  const g = new THREE.Group(), a = face('1', '#f3f6fa', '#c3ccd8', '#174f9c'), b = face('2', '#4a4f5a', '#17191e', '#ffffff'), e = new THREE.Mesh(new THREE.CylinderGeometry(1.03, 1.03, .13, 64, 1), new THREE.MeshStandardMaterial({ color: C(0xd9a63a), emissive: C(0x7a5510), emissiveIntensity: .5, metalness: .5, roughness: .35 }));
+  const g = new THREE.Group(), ton = t => t === noir ? ['#4a4f5a', '#17191e', '#ffffff'] : ['#f3f6fa', '#c3ccd8', '#174f9c'], a = face('1', ...ton(0)), b = face('2', ...ton(1)), e = new THREE.Mesh(new THREE.CylinderGeometry(1.03, 1.03, .13, 64, 1), new THREE.MeshStandardMaterial({ color: C(0xd9a63a), emissive: C(0x7a5510), emissiveIntensity: .5, metalness: .5, roughness: .35 }));
   e.rotation.x = Math.PI / 2; a.position.z = .068; b.position.z = -.068; b.rotation.x = Math.PI; g.add(e, a, b); g.visible = false; camera.add(g); return g;
 }
 function ting(f, vol, len) { if (!ac || !opt.sound) return; const t = ac.currentTime; for (const [k, v] of [[1, 1], [2.76, .45], [5.4, .2]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * k; g.gain.setValueAtTime(vol * v, t); g.gain.exponentialRampToValueAtTime(.0001, t + len / k ** .4); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len); } }
 async function coinToss() { // le sort est déjà tiré (game.first) ; la pièce monte, tourne, retombe et le montre
-  const w = game.first, solo = !game.duo, team = game.fmt > 1; coin = coin || makeCoin(); look('player'); const v = goal(); cam.p.copy(v.p); cam.l.copy(v.l); cam.f = v.f; cam.ty = v.ty;
+  const w = game.first, solo = !game.duo, team = game.fmt > 1; if (coin && coinN !== noir) { camera.remove(coin); coin = null; } coinN = noir; coin = coin || makeCoin(); look('player'); const v = goal(); cam.p.copy(v.p); cam.l.copy(v.l); cam.f = v.f; cam.ty = v.ty;
   status(solo ? team ? `Équipe 1 : la vôtre\nÉquipe 2 : celle ${deNom(chief())}` : `Équipe 1 : vous\nÉquipe 2 : ${chief()}` : `Équipe 1 : ${game.nm[0]}\nÉquipe 2 : ${game.nm[1]}`); await wait(.7);
   const t0 = clock, T = 2.3, turns = 2 * Math.PI * 7 + (w ? Math.PI : 0), D = 1.3; ting(2100, .09, .9); coin.visible = true;
   const rad = .15 * H * Math.min(1, camera.aspect * 1.7), mid = Math.min(H - rad - 8, Math.max(H * .55, (H <= 560 ? H * .14 : Math.max(H * .27, 206)) + 96 + rad)), low = 1 - 2 * mid / H; // sous le texte du résultat, quelle que soit la taille de l'écran
@@ -319,7 +325,7 @@ async function throwJack(who) { // celui qui a gagné la mène précédente lanc
     say(bad, game.net && who !== game.net.me ? `${game.nm[who]} relance` : who && !game.duo ? `${chief()} relance` : 'Relancez, entre 6 et 10 m'); await wait(1.6); hush();
   }
 }
-function inHand(m, team) { m.material = team < 0 ? jackMat : MAT[team]; m.scale.setScalar(team < 0 ? JR : BR); }
+function inHand(m, team, sign) { m.material = matOf(team, sign); m.scale.setScalar(team < 0 ? JR : BR); }
 // ---------- À distance ----------
 let net = null; // le salon ouvert, s'il y en a un
 const leave = () => { if (net) { net.close(); net = null; } $('lien').hidden = true; };
@@ -341,7 +347,7 @@ async function distant(who, forJack) { // attendre puis rejouer le lancer reçu 
   await until(() => { const t = net.get('e', n) ? '' : !net.up ? 'Connexion perdue, on réessaie…' : net.away() ? `${game.nm[who]} n’est plus là.\nLa partie reprendra à son retour.` : `Au tour de ${game.nm[who]}…`; if (t !== was) status(was = t); return !!net.get('e', n); });
   near = false; const e = net.get('e', n); if (e.k === 'x') { say(`${game.nm[who]} garde ses points`); await wait(1.4); hush(); return null; }
   const k = e.m === 'tir', t = e.t < 0 ? jack : balls[e.t] || jack; if (later(n)) fast = true; await swing(who, 0, e.m, forJack ? `${game.nm[who]} lance le cochonnet` : `${game.nm[who]} ${k ? 'tire' : 'pointe'}`, forJack); if (later(n)) fast = true;
-  const win = !forJack && decisive(who, e.m, t), b = forJack ? jack = mk(-1, 0, 0, JR) : mk(who, 0, 0); if (!forJack) balls.push(b); shot = b;
+  const win = !forJack && decisive(who, e.m, t), b = forJack ? jack = mk(-1, 0, 0, JR) : mk(who, 0, 0, BR, signe(who)); if (!forJack) balls.push(b); shot = b;
   launch(b, V(...e.f), 0, 6, e.m); b.v.fromArray(e.v); b.lynx = false; b.vise = !!e.c; b.end = { x: e.a[0], z: e.a[1] }; graine = e.s;
   if (!forJack) { game.hand[who][0]--; count(); if (k) stOf(who).tir++; hudScore(); } look('watch'); follow(); if (win) filmer(b, t); return b;
 }
@@ -373,7 +379,7 @@ async function handover(t) { // à deux : on se passe le téléphone, et on rega
   if (!game.duo || game.turn === t) { TM = t; return; }
   game.turn = TM = t; phase = 'idle'; $('foot').hidden = $('gauge').hidden = $('hint').hidden = true; hand.visible = false; status('');
   $('tour').querySelector('h2').textContent = `À vous,\n${game.nm[t]}`; const h = jack ? holder() : null, n = game.left[t];
-  $('tour').querySelector('p').textContent = !jack ? 'Vous lancez le cochonnet.' : (h === null ? 'Aucune boule en jeu.' : `${has(h)} le point, à ${fmt(dist(live()[0]))}.`) + ` ${game.fmt > 1 ? 'Votre équipe a encore' : 'Il vous reste'} ${n} boule${n > 1 ? 's' : ''} ${t ? 'noire' : 'argentée'}${n > 1 ? 's' : ''}.`;
+  $('tour').querySelector('p').textContent = !jack ? 'Vous lancez le cochonnet.' : (h === null ? 'Aucune boule en jeu.' : `${has(h)} le point, à ${fmt(dist(live()[0]))}.`) + ` ${game.fmt > 1 ? 'Votre équipe a encore' : 'Il vous reste'} ${n} boule${n > 1 ? 's' : ''} ${teinte(t)}${n > 1 ? 's' : ''}.`;
   let ok = false; $('ready').onclick = () => { audio(); ok = true; }; near = !!jack && balls.some(b => !b.dead); if (!near) look(jack ? 'player' : 'feet'); $('tour').hidden = false; await until(() => ok); $('tour').hidden = true; near = false;
 }
 async function myJack() {
@@ -444,7 +450,7 @@ async function myThrow() {
   look('player'); await until(() => cam.p.z < .4 && cam.p.z > -.4); // d'abord revenir dans le cercle
   const mine = game.hand[TM][0] > 0; pass = null; phase = mine ? 'aim' : 'order'; pick(); // sans boule en main, on désigne seulement un partenaire
   setMode(null); // rien n'est choisi d'avance : le joueur appuie sur Pointer ou Tirer avant chaque lancer
-  inHand(held, TM); held.position.y = 0; hand.visible = held.visible = mine; handT = 0; handGo = mine ? -1 : 9;
+  inHand(held, TM, signe(TM)); $('foot').classList.toggle('noir', TM === noir); held.position.y = 0; hand.visible = held.visible = mine; handT = 0; handGo = mine ? -1 : 9;
   $('foot').hidden = $('gauge').hidden = !mine; $('hint').hidden = true; $('fill').style.height = 0; keyAim = 0; tell();
   const g = ground(); $('keep').hidden = game.train || g.w !== TM || game.left[1 - TM] > 0; $('keep').textContent = `Garder ${g.pts > 1 ? `les ${g.pts} points` : 'le point'}`; // plus de boule en face : on peut s'arrêter là
   let led = false; await until(() => { if (phase === 'aim') led = holder() === 1 - TM; return phase === 'fly' || pass; });
@@ -466,8 +472,8 @@ function mates() { // pour chaque partenaire : pointer ou tirer, au choix, sans 
 function tell() {
   giftUI(); if (phase !== 'aim' && phase !== 'order' || tossing) return;
   mates(); if (phase === 'order') { status('À quel partenaire de jouer ?'); return; }
-  if (mode === 'tir') { status(target && target !== jack ? (target.team === 1 - TM ? `Visez la boule ${TM ? 'argentée' : 'noire'}` : 'Attention, boule de votre camp') + `, à ${(-target.p.z).toFixed(1).replace('.', ',')} m` : foe() ? `Visez le cochonnet, à ${(-jack.p.z).toFixed(1).replace('.', ',')} m` : 'Aucune boule à tirer, visez le cochonnet'); return; }
-  const h = holder(), ask = mode ? '' : '\nPointer ou tirer ?'; status((h === null ? game.vide && game.last === TM ? 'Terrain vide, rejouez' : game.fmt > 1 ? 'À vous ou à un partenaire' : mode ? 'À vous de pointer' : 'À vous de jouer' : h ? (game.train ? `Boule noire à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`) + ask);
+  if (mode === 'tir') { status(target && target !== jack ? (target.team === 1 - TM ? `Visez la boule ${teinte(1 - TM)}` : 'Attention, boule de votre camp') + `, à ${(-target.p.z).toFixed(1).replace('.', ',')} m` : foe() ? `Visez le cochonnet, à ${(-jack.p.z).toFixed(1).replace('.', ',')} m` : 'Aucune boule à tirer, visez le cochonnet'); return; }
+  const h = holder(), ask = mode ? '' : '\nPointer ou tirer ?'; status((h === null ? game.vide && game.last === TM ? 'Terrain vide, rejouez' : game.fmt > 1 ? 'À vous ou à un partenaire' : mode ? 'À vous de pointer' : 'À vous de jouer' : h ? (game.train ? `Boule ${teinte(1)} à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`) + ask);
 }
 function choose() { // geste sans avoir choisi : la boule reste en main et les deux boutons se signalent
   status('Choisissez d’abord :\nPointer ou Tirer'); const f = $('foot'); f.classList.remove('oubli'); void f.offsetWidth; f.classList.add('oubli');
@@ -486,7 +492,7 @@ function shoot(power, X) { // power 0..1, un peu plus pour une cible au fond ; X
   const t = aimAt(), from = held.getWorldPosition(V(0, 0, 0)); from.y = clamp(from.y, .75, 1.35); from.x = clamp(from.x, -.2, .2); from.z = clamp(from.z, -1.3, -.6);
   const yaw = Math.atan2(X - from.x, from.z - t.p.z), Dt = Math.hypot(t.p.x - from.x, from.z - t.p.z), md = tossing ? 'point' : mode, G = tossing ? null : gift;
   let D = lerp(DMIN, DMAX, power) + from.z; if (!tossing) D = Dt + (D - Dt) * (opt.aid ? md === 'tir' ? .5 : .7 : 1) * (G ? G.f : 1); if (G && G.max) D = clamp(D, Dt - G.max, Dt + G.max); D = Math.max(1.6, D); // l'aide ne touche que la distance
-  const win = !tossing && decisive(TM, md, t), b = tossing ? jack = mk(-1, 0, 0, JR) : mk(TM, 0, 0); if (!tossing) balls.push(b); shot = b; launch(b, from, yaw, D, md, G && G.hop ? G.hop < .24 ? 1.12 : .95 : undefined); b.lynx = !!(G && G.lynx); b.vise = !tossing && md === 'tir' && t === jack;
+  const win = !tossing && decisive(TM, md, t), b = tossing ? jack = mk(-1, 0, 0, JR) : mk(TM, 0, 0, BR, signe(TM)); if (!tossing) balls.push(b); shot = b; launch(b, from, yaw, D, md, G && G.hop ? G.hop < .24 ? 1.12 : .95 : undefined); b.lynx = !!(G && G.lynx); b.vise = !tossing && md === 'tir' && t === jack;
   b.end = { x: clamp(from.x + Math.sin(yaw) * D, -2, 2), z: clamp(from.z - Math.cos(yaw) * D, -12.4, -2) }; if (game.net) sendShot(b, t);
   $('last').hidden = false; $('last').style.bottom = $('fill').style.height = Math.min(1, power) * 100 + '%';
   held.visible = false; handGo = 0; if (!tossing) { game.hand[TM][0]--; count(); if (mode === 'tir') stOf(TM).tir++; hudScore(); }
@@ -495,7 +501,7 @@ function shoot(power, X) { // power 0..1, un peu plus pour une cible au fond ; X
 }
 
 async function swing(team, i, md, text, forJack) { // un joueur de l'ordinateur entre dans le cercle et balance le bras ; renvoie le point de lâcher
-  phase = 'rival'; const who = actor = person(game.net ? faceOf(team) : castOf(team, i)); hand.visible = false; $('foot').hidden = $('gauge').hidden = true; inHand(who.ball, forJack ? -1 : team);
+  phase = 'rival'; const who = actor = person(game.net ? faceOf(team) : castOf(team, i)); hand.visible = false; $('foot').hidden = $('gauge').hidden = true; inHand(who.ball, forJack ? -1 : team, !!game.net && signe(team));
   status(text + (opt.quick ? '' : '\nTouchez pour accélérer')); look('rival'); who.visible = who.ball.visible = true; who.arm.rotation.x = 0;
   const wall = world.front && world.side; // dans ce sens, le mur du jardin est à gauche : on arrive en le longeant
   const t0 = clock; await until(() => { const k = clamp((clock - t0) / 1, 0, 1), e = 1 - (1 - k) ** 3; who.position.set(lerp(wall ? -1.15 : -1.9, -.12, e), Math.abs(Math.sin(k * 9.4)) * .02 * (1 - k), wall ? lerp(1.3, .05, e) : .05); return k >= 1; });
@@ -717,7 +723,7 @@ const seg = (id, key) => { const bs = [...$(id).children], ui = () => bs.forEach
 const duoName = t => (opt['n' + (t + 1)] || '').trim() || (CHARS[opt['d' + (t + 1)]] || {}).name || `Joueur ${t + 1}`;
 const canNet = !!RELAIS && !!$('ver') && !!window.EventSource; $('loinb').hidden = !canNet; if (opt.duo === 2 && !canNet) opt.duo = 0; if (saved && saved.net && !canNet) saved = null;
 const vsUI = () => { $('fmtw').hidden = opt.duo === 2; $('lvlw').hidden = opt.duo === 2 || !!opt.duo && opt.fmt === 1; $('lvlt').textContent = opt.duo ? 'Niveau des coéquipiers' : 'Niveau de l’ordinateur'; };
-const uis = [vsUI, seg('duo', 'duo'), seg('fmt', 'fmt'), seg('lvl', 'lvl'), seg('to', 'to'), seg('aid', 'aid'), seg('sens', 'sens'), seg('ring', 'own'), seg('ter', 'ter')];
+const uis = [vsUI, seg('duo', 'duo'), seg('fmt', 'fmt'), seg('lvl', 'lvl'), seg('to', 'to'), seg('aid', 'aid'), seg('sens', 'sens'), seg('ring', 'own'), seg('ter', 'ter'), seg('col', 'col')];
 const panel = id => { for (const k of ['main', 'crew', 'prefs', 'pair', 'loin']) $(k).hidden = k !== id; $('cards').hidden = id !== 'cards'; };
 for (const id of ['duo', 'fmt']) [...$(id).children].forEach(b => b.addEventListener('click', vsUI));
 // salle d'attente : créer une partie et donner son code, ou entrer celui de l'autre
@@ -744,7 +750,7 @@ $('envoi').onclick = () => { const text = `Rejoins-moi à la pétanque ! Code de
 $('back5').onclick = () => { if (net) Salon.write(net.code, undefined, 'DELETE').catch(() => {}); leave(); if ($('salle').hidden) panel('main'); else loinUI(); };
 $('lienx').onclick = () => { leave(); show('home'); };
 $('play').onclick = () => { audio(); if (opt.duo === 2) return loinUI(); if (opt.duo) { pairUI(); return panel('pair'); } panel('cards'); cardsUI(); };
-function pairUI() { [1, 2].forEach(k => { $('n' + k).value = opt['n' + k]; $('n' + k).placeholder = `Joueur ${k}`; }); const solo = opt.fmt === 1; $('pairgo').textContent = solo ? 'Commencer' : 'Continuer'; $('pairc').hidden = !solo; $('pairt').textContent = solo ? 'Vous vous passez le téléphone à chaque tour.' : 'Chacun mène son équipe et choisit ses coéquipiers, joués par l’ordinateur.'; }
+function pairUI() { $('l1').textContent = `Boules ${opt.col ? 'noires' : 'argentées'}`; $('l2').textContent = `Boules ${opt.col ? 'argentées' : 'noires'}`; [1, 2].forEach(k => { $('n' + k).value = opt['n' + k]; $('n' + k).placeholder = `Joueur ${k}`; }); const solo = opt.fmt === 1; $('pairgo').textContent = solo ? 'Commencer' : 'Continuer'; $('pairc').hidden = !solo; $('pairt').textContent = solo ? 'Vous vous passez le téléphone à chaque tour.' : 'Chacun mène son équipe et choisit ses coéquipiers, joués par l’ordinateur.'; }
 [1, 2].forEach(k => { $('n' + k).oninput = () => { opt['n' + k] = $('n' + k).value.slice(0, 10); keep(); }; $('n' + k).onkeydown = e => { if (e.key === 'Enter') $('n' + k).blur(); }; });
 $('pairgo').onclick = () => { audio(); if (opt.fmt === 1) start(false); else { panel('cards'); cardsUI(); } };
 $('pairc').onclick = () => { audio(); panel('cards'); cardsUI(); };
@@ -834,8 +840,8 @@ function minimap() {
   }
   mg.textAlign = 'center'; mg.textBaseline = 'middle';
   for (const { b, n, x, y } of L.reverse()) {
-    mg.beginPath(); mg.arc(R + x, R + y, r - 1.5, 0, 7); mg.fillStyle = b.team ? '#23262d' : '#f3f7fb'; mg.fill(); mg.lineWidth = n === 1 ? 5 : 3; mg.strokeStyle = b.team ? '#000' : '#174f9c'; mg.stroke();
-    mg.fillStyle = b.team ? '#fff' : '#0f2f63'; mg.font = `700 ${n > 9 ? 22 : 26}px Figtree, sans-serif`; mg.fillText(n, R + x, R + y + 1.5);
+    mg.beginPath(); mg.arc(R + x, R + y, r - 1.5, 0, 7); mg.fillStyle = b.team === noir ? '#23262d' : '#f3f7fb'; mg.fill(); mg.lineWidth = n === 1 ? 5 : 3; mg.strokeStyle = b.team === noir ? '#000' : '#174f9c'; mg.stroke();
+    mg.fillStyle = b.team === noir ? '#fff' : '#0f2f63'; mg.font = `700 ${n > 9 ? 22 : 26}px Figtree, sans-serif`; mg.fillText(n, R + x, R + y + 1.5);
   }
   mg.beginPath(); mg.arc(R, R, 6, 0, 7); mg.fillStyle = '#ff4a12'; mg.fill(); mg.lineWidth = 3; mg.strokeStyle = '#7a1d00'; mg.stroke();
 }
@@ -846,7 +852,7 @@ function ranks() { // vue de près : le même numéro, au milieu de chaque vraie
   while (tags.length < L.length) { const e = document.createElement('b'); $('nums').append(e); tags.push(e); }
   tags.forEach((e, i) => {
     const b = L[i], s = b && toScreen(b.p); e.hidden = !b || s.z > 1; if (e.hidden) return; const k = Math.hypot(b.p.x - cam.p.x, b.p.y - cam.p.y, b.p.z - cam.p.z), px = b.r / k / Math.tan(cam.f * Math.PI / 360) * H / 2;
-    if (e.textContent !== String(i + 1)) e.textContent = i + 1; e.className = b.team ? 'o' : ''; e.style.fontSize = Math.max(15, px * 1.15) + 'px'; e.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-50%)`;
+    if (e.textContent !== String(i + 1)) e.textContent = i + 1; e.className = b.team === noir ? 'o' : ''; e.style.fontSize = Math.max(15, px * 1.15) + 'px'; e.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-50%)`;
   });
 }
 

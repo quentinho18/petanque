@@ -42,6 +42,7 @@ button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 .left u{width:11px;height:11px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#aab6c6 55%,#5c6a7d)}
 .left:has(u:nth-child(4)){gap:3px}.left:has(u:nth-child(4)) u{width:9px;height:9px}
 .left u.me{outline:2px solid var(--sun);outline-offset:0}
+.mode .ba,.noir .bb{fill:#c9d1dc;stroke:currentColor;stroke-width:1.8}.noir .ba,.mode .bb{fill:#15171c}.mode .bb{stroke:#15171c}.noir .bb{fill:#c9d1dc;stroke:currentColor}
 .left.o u{background:radial-gradient(circle at 35% 30%,#8d94a1,#24272e 50%,#0a0b0e)}
 .left u.off{background:none;box-shadow:inset 0 0 0 1.5px #ffffff70}
 #tools{display:flex;gap:8px}
@@ -186,15 +187,15 @@ label{display:block;font-weight:700;margin:0 0 5px}
   <button id="noyer" hidden></button>
   <div id="mates" hidden></div>
   <div id="foot" hidden>
-    <button class="mode" id="point" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 31Q30 -18 52 31" stroke-dasharray="1 5.5"/><path d="M2 34h72" opacity=".35"/><circle cx="57" cy="29" r="4.5" fill="#c9d1dc" stroke-width="1.8"/><circle cx="69" cy="31" r="1.8" fill="#d8432b" stroke="#d8432b"/></svg>Pointer<small>en cloche</small></button>
-    <button class="mode" id="tir" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 14Q32 10 52 23"/><path d="M4 21h14M8 27h16" opacity=".5"/><path d="M2 34h72" opacity=".35"/><circle cx="56" cy="26" r="4.5" fill="#c9d1dc" stroke-width="1.8"/><circle cx="67" cy="29" r="4.5" fill="#15171c" stroke="#15171c"/></svg>Tirer<small>tendu et fort</small></button>
+    <button class="mode" id="point" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 31Q30 -18 52 31" stroke-dasharray="1 5.5"/><path d="M2 34h72" opacity=".35"/><circle cx="57" cy="29" r="4.5" class="ba" stroke-width="1.8"/><circle cx="69" cy="31" r="1.8" fill="#d8432b" stroke="#d8432b"/></svg>Pointer<small>en cloche</small></button>
+    <button class="mode" id="tir" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 14Q32 10 52 23"/><path d="M4 21h14M8 27h16" opacity=".5"/><path d="M2 34h72" opacity=".35"/><circle cx="56" cy="26" r="4.5" class="ba" stroke-width="1.8"/><circle cx="67" cy="29" r="4.5" class="bb"/></svg>Tirer<small>tendu et fort</small></button>
   </div>
   <div id="tour" class="panel sign" role="status" hidden><h2></h2><p></p><button class="go" id="ready">Je suis prêt</button></div>
   <div id="film" aria-hidden="true"><i></i><i></i><b>Boule de match</b></div>
   <div id="say"><b></b><span></span></div>
 </div>
 
-<button id="ver" data-v="18">Version 18</button>
+<button id="ver" data-v="19">Version 19</button>
 <div id="home" hidden>
   <h1>Pétanque<small id="where">sur la place du village</small></h1>
   <div class="panel sign" id="main">
@@ -211,6 +212,8 @@ label{display:block;font-weight:700;margin:0 0 5px}
     <div class="two"><button class="alt" id="train">S’entraîner</button><button class="alt" id="prefb">Réglages</button></div>
   </div>
   <div class="panel sign" id="prefs" hidden>
+    <p>Vos boules</p>
+    <div class="seg" id="col"><button data-v="1">Noires</button><button data-v="0">Argentées</button></div>
     <p>Terrain</p>
     <div class="seg" id="ter"><button data-v="0">Mon jardin</button><button data-v="1">La place</button></div>
     <p>Bruit des boules</p>
@@ -225,8 +228,8 @@ label{display:block;font-weight:700;margin:0 0 5px}
   </div>
   <div class="panel sign" id="pair" hidden>
     <p class="note" id="pairt"></p>
-    <label for="n1">Boules argentées</label><input class="nom" id="n1" maxlength="10" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
-    <label for="n2">Boules noires</label><input class="nom" id="n2" maxlength="10" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+    <label for="n1" id="l1">Boules argentées</label><input class="nom" id="n1" maxlength="10" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+    <label for="n2" id="l2">Boules noires</label><input class="nom" id="n2" maxlength="10" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
     <button class="go" id="pairgo">Commencer</button>
     <div class="two"><button class="alt" id="back4">Retour</button><button class="alt" id="pairc">Personnages</button></div>
   </div>

@@ -205,7 +205,13 @@ function makePerson(o) {
   return g;
 }
 
-function makeBoule(kind) { // 0 = acier clair ; 1 = noir satiné, d'après la photo des vraies boules du joueur ; lisses toutes les deux
+const SURNOM = 'QUENTINHO';
+function stamp(g, w, h, fond, creux, metal) { // le surnom frappé dans la boule, lettre par lettre, l'acier à nu au fond
+  g.fillStyle = fond; g.fillRect(0, 0, w, h); g.font = `700 ${h * .062}px Arial, Helvetica, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const L = [...SURNOM], W = L.map(c => g.measureText(c).width + h * .013); let x = w / 2 - W.reduce((a, b) => a + b, 0) / 2; // espacées selon la largeur de chacune, à peine de travers comme un vrai marquage
+  L.forEach((c, i) => { const y = h * (.5 + [.0008, -.001, .001, 0, -.001, .001, 0, -.0008, .0008][i % 9]), m = x + W[i] / 2; x += W[i]; g.strokeStyle = creux; g.lineWidth = h * .0065; g.strokeText(c, m, y); g.fillStyle = metal; g.fillText(c, m, y); });
+}
+function makeBoule(kind) { // 0 = acier clair ; 1 = noir satiné ; 2 = le même avec le surnom ; d'après la photo des vraies boules du joueur ; lisses toutes les deux
   if (!kind) {
     const map = canvasTex(512, 256, (g, w, h) => { // à peine nuancée, pour qu'on la voie rouler
       g.fillStyle = '#98a1ad'; g.fillRect(0, 0, w, h);
@@ -213,7 +219,8 @@ function makeBoule(kind) { // 0 = acier clair ; 1 = noir satiné, d'après la ph
     });
     return new THREE.MeshPhongMaterial({ map, combine: THREE.MixOperation, reflectivity: .42, specular: C(0x4a4a4a), shininess: 45 });
   }
-  const m = new THREE.MeshPhongMaterial({ color: C(0x2b2e2f), combine: THREE.MixOperation, reflectivity: 0, specular: C(0x23262f), shininess: 9 });
+  const grave = kind > 1 && { map: canvasTex(2048, 1024, (g, w, h) => stamp(g, w, h, '#2b2e2f', '#0e0f0f', '#a4a8a4')), bumpMap: canvasTex(2048, 1024, (g, w, h) => stamp(g, w, h, '#808080', '#808080', '#101010')), bumpScale: .0006 };
+  const m = new THREE.MeshPhongMaterial({ color: grave ? C(0xffffff) : C(0x2b2e2f), ...grave, combine: THREE.MixOperation, reflectivity: 0, specular: C(0x23262f), shininess: 9 });
   m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <envmap_fragment>', `float ciel = max(0., inverseTransformDirection(normal, viewMatrix).y); outgoingLight += vec3(.94, 1., 1.03) * (.05 * pow(ciel, 2.5) + .2 * pow(ciel, 22.));
 #include <envmap_fragment>`); }; // satiné : le ciel fait un reflet doux sur le dessus, sans image nette
   return m;
