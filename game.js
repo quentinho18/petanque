@@ -7,7 +7,7 @@ let graine = 0; // à distance : même hasard sur les deux téléphones pour un 
 const hz = () => { if (!graine) return Math.random(); graine = graine + 0x6D2B79F5 | 0 || 1; let t = Math.imul(graine ^ graine >>> 15, 1 | graine); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const hzg = () => Math.sqrt(-2 * Math.log(1 - hz())) * Math.cos(6.2832 * hz()), hzr = (a, b) => a + (b - a) * hz();
 const G = 9.81, ROLL = 1.9, STEP = 1 / 240;            // gravité, freinage du gravier
-const KNOCK = { give: 1.15, seuil: .55, max: 1.2, roll: 6, tir: 3.3, pousse: .02 }; // cochonnet touché : élan transmis, vitesse sous laquelle il ne bouge pas (m/s), vitesse maximale, freinage, freinage après un vrai tir, part de vitesse perdue par la boule à chaque pas où elle le pousse (240 pas par seconde)
+const KNOCK = { give: 1.15, seuil: .55, max: 1.2, colle: 2.3, roll: 6, tir: 3.3, pousse: .02 }; // cochonnet touché : élan transmis, vitesse sous laquelle il ne bouge pas (m/s), vitesse maximale, la même s'il est collé à la boule tirée, freinage, freinage après un vrai tir, part de vitesse perdue par la boule à chaque pas où elle le pousse (240 pas par seconde)
 const ANGLE = { point: 50 * Math.PI / 180, tir: 7 * Math.PI / 180 }; // cloche / tendu
 const TIR = { carreau: .16, palet: .3, lynx: 1.15, high: .47, retro: .5 }; // tolérance autour du tir parfait (en diamètres de boule), bonus de Lucette, hauteur idéale du choc, élan gardé grâce à l'effet rétro
 const DMIN = 3, DMAX = 12;                             // portée du geste le plus doux / le plus fort
@@ -164,11 +164,12 @@ function touch(a, b) {
     const side = (ux * dz - uz * dx) / (2 * BR), off = Math.abs(side); // décalage latéral : 0 = plein fer, 1 = effleurée
     const high = (s.p.y - t.p.y) / (2 * BR) - TIR.high, q0 = Math.hypot(side, high * .8), tol = s.lynx ? TIR.lynx : 1; // q0 : écart au tir parfait, en largeur et en hauteur
     const fer = !s.land, near = fer || Math.hypot(s.land.x - t.p.x, s.land.z - t.p.z) < .2; // carreau : plein fer obligatoire ; palet : un rebond juste devant passe
-    s.hit = { t, q: q0, fer, x: t.p.x, z: t.p.z, kind: fer && q0 < TIR.carreau * tol ? 'carreau' : near && (fer ? q0 : off + .12) < TIR.palet * tol ? 'palet' : 'touche' };
+    const jd0 = jack && !jack.dead ? Math.hypot(jack.p.x - t.p.x, jack.p.z - t.p.z) - BR - JR : 9; s.hit = { colle: clamp(1 - (jd0 - .01) / .03, 0, 1), t, q: q0, fer, x: t.p.x, z: t.p.z, kind: fer && q0 < TIR.carreau * tol ? 'carreau' : near && (fer ? q0 : off + .12) < TIR.palet * tol ? 'palet' : 'touche' };
     slow = .55; puff(t.p.x, t.p.z, 5);
     if (jack && !jack.dead && s.hit.kind !== 'touche') { // boule collée au cochonnet et bien tirée de face : le choc passe à travers, le cochonnet part loin, sans sortir à chaque fois
       const jx = jack.p.x - t.p.x, jz = jack.p.z - t.p.z, jd = Math.hypot(jx, jz), gap = jd - BR - JR, face = (jx * ux + jz * uz) / jd, near = clamp(1 - (gap - .02) / .05, 0, 1);
       if (near > 0 && face > .85) drive(jack, jx + ux * jd, jz + uz * jd, face * near * (s.hit.kind === 'carreau' ? 5 : 4.2));
+      else if (s.hit.colle > 0 && face > .3) drive(jack, jx + ux * jd * .5, jz + uz * jd * .5, face * (face - .3) / .6 * s.hit.colle * 3.6); // de biais : une part du choc seulement
     }
     if (s.hit.kind !== 'touche') {
       // La boule frappée part, la tireuse prend sa place (carreau) ou s'arrête tout près (palet)
@@ -193,7 +194,8 @@ function touch(a, b) {
   a.v.addScaledVector(n, -j / a.m); b.v.addScaledVector(n, j / b.m); if (retro) retro.v.multiplyScalar(TIR.retro);
   for (const q of [a, b]) { q.on = true; if (q.guide && !(q.hit && (q.hit.t === a || q.hit.t === b))) q.guide = null; if (!q.air && q.v.y < 0) q.v.y *= -.2; if (q.v.y > .3) q.air = true; else if (!q.air) q.v.y = 0; }
   if (jk) { // le cochonnet est dix fois plus léger : il s'écarte, freiné par le gravier, et la boule garde presque sa route
-    const v = Math.hypot(jk.v.x, jk.v.z), lim = Math.max(was, v < KNOCK.seuil ? 0 : KNOCK.max * Math.tanh((v - KNOCK.seuil) / KNOCK.max)); jk.knocked = true;
+    const colle = shot && shot.hit && shot.hit.t === q && jk.p.distanceTo(q.p) < BR + JR + .03 ? shot.hit.colle : 0, top = lerp(KNOCK.max, KNOCK.colle, colle); // collé à une boule qu'on vient de tirer : il prend une vraie part du choc
+    const v = Math.hypot(jk.v.x, jk.v.z), lim = Math.max(was, v < KNOCK.seuil ? 0 : top * Math.tanh((v - KNOCK.seuil) / top)); if (colle > .5 && lim > 1) jk.tire = true; jk.knocked = true;
     if (v > lim) { jk.v.x *= lim / v || 0; jk.v.z *= lim / v || 0; } jk.v.y = Math.min(jk.v.y, lim < .3 ? 0 : .5); if (!lim && !was) { jk.air = false; jk.on = false; jk.v.set(0, 0, 0); jk.p.y = jk.r; }
     const e = jk.m / q.m, keep = q.air ? 1 : 1 - KNOCK.pousse * Math.abs(n.x * q0.x + n.z * q0.z) / (Math.hypot(q0.x, q0.z) || 1); // la boule ne perd que l'élan vraiment donné au cochonnet, et un peu de vitesse tant qu'elle le pousse
     q.v.x = (q0.x - (jk.v.x - v0.x) * e) * keep; q.v.z = (q0.z - (jk.v.z - v0.z) * e) * keep;
@@ -212,13 +214,20 @@ function physics(dt) {
       if (Math.abs(b.p.x) > FIELD.x - b.r) b.v.x *= -.2; else b.v.z *= -.2;
     }
   } else if (b.dead && b.fade > 0) { b.fade -= dt * 1.3; b.v.y -= G * dt; b.p.addScaledVector(b.v, dt); if (b.p.y < b.r) { b.p.y = b.r; b.v.multiplyScalar(.98); b.v.y = 0; } b.mesh.scale.setScalar(b.r * clamp(b.fade * 3, 0, 1) || 1e-4); if (b.fade <= 0) { b.mesh.visible = false; b.on = b.air = false; } }
-  for (let i = 0; i < L.length; i++) for (let k = i + 1; k < L.length; k++) if ((L[i].on || L[k].on) && !L[i].dead && !L[k].dead) touch(L[i], L[k]);
+  const B = balls, hot = (a, b) => (a.on || b.on) && !a.dead && !b.dead;
+  for (let i = 0; i < B.length; i++) for (let k = i + 1; k < B.length; k++) if (hot(B[i], B[k])) touch(B[i], B[k]);
+  if (jack) for (const b of B) if (hot(jack, b)) touch(jack, b); // le cochonnet en dernier : il reçoit dans le même pas le choc passé à la boule qui le touche
   if (jack && !jack.dead && balls.some(b => b.on)) pinch();
 }
-function pinch() { // cochonnet coincé entre deux boules : la boule qui arrive s'arrête contre lui
-  const over = q => { const dx = jack.p.x - q.p.x, dz = jack.p.z - q.p.z, dy = jack.p.y - q.p.y, R = q.r + jack.r, need = Math.sqrt(Math.max(0, R * R - dy * dy)), h = Math.hypot(dx, dz) || 1e-6; return { x: dx / h, z: dz / h, o: need - h }; };
-  const L = balls.filter(q => !q.dead && !q.air && over(q).o > 2e-4).sort((a, b) => a.on - b.on || Math.hypot(a.v.x, a.v.z) - Math.hypot(b.v.x, b.v.z));
-  for (const q of L) { const c = over(q); if (c.o <= 0) continue; if (!q.on) { jack.p.x += c.x * c.o; jack.p.z += c.z * c.o; } else { q.p.x -= c.x * c.o; q.p.z -= c.z * c.o; const v = q.v.x * c.x + q.v.z * c.z; if (v > 0) { q.v.x -= c.x * v; q.v.z -= c.z * v; } } }
+function pinch() { // cochonnet vraiment coincé, une boule de chaque côté : le choc passe à travers lui, de la boule qui arrive à celle qui attend derrière
+  const over = q => { const dx = jack.p.x - q.p.x, dz = jack.p.z - q.p.z, dy = jack.p.y - q.p.y, R = q.r + jack.r, need = Math.sqrt(Math.max(0, R * R - dy * dy)), h = Math.hypot(dx, dz) || 1e-6; return { q, x: dx / h, z: dz / h, o: need - h }; };
+  const speed = q => Math.hypot(q.v.x, q.v.z), L = balls.filter(q => !q.dead && !q.air).map(over).filter(c => c.o > -1e-3).sort((a, b) => a.q.on - b.q.on || speed(a.q) - speed(b.q));
+  for (const { q } of L) {
+    const c = over(q), w = L.find(d => d.q !== q && d.x * c.x + d.z * c.z < -.35); if (c.o <= 2e-4) continue; // w : la boule d'en face
+    if (!w || !q.on) { jack.p.x += c.x * c.o; jack.p.z += c.z * c.o; continue; } // rien derrière : le cochonnet est poussé, la boule garde sa vitesse
+    q.p.x -= c.x * c.o; q.p.z -= c.z * c.o; const v = (q.v.x - w.q.v.x) * c.x + (q.v.z - w.q.v.z) * c.z; if (v <= 0) continue;
+    const g = v > .3 ? .8 : 0, t = v > .3 ? .75 : 0; q.v.x -= c.x * v * (g || 1); q.v.z -= c.z * v * (g || 1); if (t) { w.q.v.x += c.x * v * t; w.q.v.z += c.z * v * t; w.q.on = true; }
+  }
 }
 function spinMesh(b, dt) {
   const s = Math.hypot(b.v.x, b.v.z);
@@ -274,14 +283,14 @@ function start(train, from) {
 
 // ---------- Pièce : qui commence ----------
 let coin = null;
-function makeCoin() { // face argentée pour l'équipe 1, cuivrée pour l'équipe 2, comme leurs boules
+function makeCoin() { // face argentée pour l'équipe 1, noire pour l'équipe 2, comme leurs boules
   const face = (k, a, b, ink) => {
     const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'), g = x.createLinearGradient(90, 40, 420, 480); g.addColorStop(0, a); g.addColorStop(.5, b); g.addColorStop(1, a); x.fillStyle = g; x.fillRect(0, 0, 512, 512);
     x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = 9; x.beginPath(); x.arc(256, 256, 226, 0, 7); x.stroke(); for (let i = 0; i < 48; i++) { const w = i * Math.PI / 24; x.beginPath(); x.arc(256 + Math.cos(w) * 207, 256 + Math.sin(w) * 207, 4.5, 0, 7); x.fill(); }
     x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.font = '400 66px "Bowlby One", Figtree, sans-serif'; x.fillText('ÉQUIPE', 256, 186); x.font = '400 230px "Bowlby One", Figtree, sans-serif'; x.fillText(k, 256, 392);
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; const m = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: C(0xffffff), emissiveIntensity: .42, metalness: .25, roughness: .4 })); return m;
   };
-  const g = new THREE.Group(), a = face('1', '#f3f6fa', '#c3ccd8', '#174f9c'), b = face('2', '#f3b98d', '#d0804c', '#5b2a12'), e = new THREE.Mesh(new THREE.CylinderGeometry(1.03, 1.03, .13, 64, 1), new THREE.MeshStandardMaterial({ color: C(0xd9a63a), emissive: C(0x7a5510), emissiveIntensity: .5, metalness: .5, roughness: .35 }));
+  const g = new THREE.Group(), a = face('1', '#f3f6fa', '#c3ccd8', '#174f9c'), b = face('2', '#4a4f5a', '#17191e', '#ffffff'), e = new THREE.Mesh(new THREE.CylinderGeometry(1.03, 1.03, .13, 64, 1), new THREE.MeshStandardMaterial({ color: C(0xd9a63a), emissive: C(0x7a5510), emissiveIntensity: .5, metalness: .5, roughness: .35 }));
   e.rotation.x = Math.PI / 2; a.position.z = .068; b.position.z = -.068; b.rotation.x = Math.PI; g.add(e, a, b); g.visible = false; camera.add(g); return g;
 }
 function ting(f, vol, len) { if (!ac || !opt.sound) return; const t = ac.currentTime; for (const [k, v] of [[1, 1], [2.76, .45], [5.4, .2]]) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * k; g.gain.setValueAtTime(vol * v, t); g.gain.exponentialRampToValueAtTime(.0001, t + len / k ** .4); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len); } }
@@ -364,7 +373,7 @@ async function handover(t) { // à deux : on se passe le téléphone, et on rega
   if (!game.duo || game.turn === t) { TM = t; return; }
   game.turn = TM = t; phase = 'idle'; $('foot').hidden = $('gauge').hidden = $('hint').hidden = true; hand.visible = false; status('');
   $('tour').querySelector('h2').textContent = `À vous,\n${game.nm[t]}`; const h = jack ? holder() : null, n = game.left[t];
-  $('tour').querySelector('p').textContent = !jack ? 'Vous lancez le cochonnet.' : (h === null ? 'Aucune boule en jeu.' : `${has(h)} le point, à ${fmt(dist(live()[0]))}.`) + ` ${game.fmt > 1 ? 'Votre équipe a encore' : 'Il vous reste'} ${n} boule${n > 1 ? 's' : ''} ${t ? 'cuivrée' : 'argentée'}${n > 1 ? 's' : ''}.`;
+  $('tour').querySelector('p').textContent = !jack ? 'Vous lancez le cochonnet.' : (h === null ? 'Aucune boule en jeu.' : `${has(h)} le point, à ${fmt(dist(live()[0]))}.`) + ` ${game.fmt > 1 ? 'Votre équipe a encore' : 'Il vous reste'} ${n} boule${n > 1 ? 's' : ''} ${t ? 'noire' : 'argentée'}${n > 1 ? 's' : ''}.`;
   let ok = false; $('ready').onclick = () => { audio(); ok = true; }; near = !!jack && balls.some(b => !b.dead); if (!near) look(jack ? 'player' : 'feet'); $('tour').hidden = false; await until(() => ok); $('tour').hidden = true; near = false;
 }
 async function myJack() {
@@ -457,8 +466,8 @@ function mates() { // pour chaque partenaire : pointer ou tirer, au choix, sans 
 function tell() {
   giftUI(); if (phase !== 'aim' && phase !== 'order' || tossing) return;
   mates(); if (phase === 'order') { status('À quel partenaire de jouer ?'); return; }
-  if (mode === 'tir') { status(target && target !== jack ? (target.team === 1 - TM ? `Visez la boule ${TM ? 'argentée' : 'cuivrée'}` : 'Attention, boule de votre camp') + `, à ${(-target.p.z).toFixed(1).replace('.', ',')} m` : foe() ? `Visez le cochonnet, à ${(-jack.p.z).toFixed(1).replace('.', ',')} m` : 'Aucune boule à tirer, visez le cochonnet'); return; }
-  const h = holder(), ask = mode ? '' : '\nPointer ou tirer ?'; status((h === null ? game.vide && game.last === TM ? 'Terrain vide, rejouez' : game.fmt > 1 ? 'À vous ou à un partenaire' : mode ? 'À vous de pointer' : 'À vous de jouer' : h ? (game.train ? `Boule cuivrée à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`) + ask);
+  if (mode === 'tir') { status(target && target !== jack ? (target.team === 1 - TM ? `Visez la boule ${TM ? 'argentée' : 'noire'}` : 'Attention, boule de votre camp') + `, à ${(-target.p.z).toFixed(1).replace('.', ',')} m` : foe() ? `Visez le cochonnet, à ${(-jack.p.z).toFixed(1).replace('.', ',')} m` : 'Aucune boule à tirer, visez le cochonnet'); return; }
+  const h = holder(), ask = mode ? '' : '\nPointer ou tirer ?'; status((h === null ? game.vide && game.last === TM ? 'Terrain vide, rejouez' : game.fmt > 1 ? 'À vous ou à un partenaire' : mode ? 'À vous de pointer' : 'À vous de jouer' : h ? (game.train ? `Boule noire à ${fmt(dist(live()[0]))}` : `${has(1)} le point, à ${fmt(dist(live()[0]))}`) : `${has(0)} le point, à ${fmt(dist(live()[0]))}`) + ask);
 }
 function choose() { // geste sans avoir choisi : la boule reste en main et les deux boutons se signalent
   status('Choisissez d’abord :\nPointer ou Tirer'); const f = $('foot'); f.classList.remove('oubli'); void f.offsetWidth; f.classList.add('oubli');
@@ -825,8 +834,8 @@ function minimap() {
   }
   mg.textAlign = 'center'; mg.textBaseline = 'middle';
   for (const { b, n, x, y } of L.reverse()) {
-    mg.beginPath(); mg.arc(R + x, R + y, r - 1.5, 0, 7); mg.fillStyle = b.team ? '#e79a68' : '#f3f7fb'; mg.fill(); mg.lineWidth = n === 1 ? 5 : 3; mg.strokeStyle = b.team ? '#5b2a12' : '#174f9c'; mg.stroke();
-    mg.fillStyle = b.team ? '#3a1605' : '#0f2f63'; mg.font = `700 ${n > 9 ? 22 : 26}px Figtree, sans-serif`; mg.fillText(n, R + x, R + y + 1.5);
+    mg.beginPath(); mg.arc(R + x, R + y, r - 1.5, 0, 7); mg.fillStyle = b.team ? '#23262d' : '#f3f7fb'; mg.fill(); mg.lineWidth = n === 1 ? 5 : 3; mg.strokeStyle = b.team ? '#000' : '#174f9c'; mg.stroke();
+    mg.fillStyle = b.team ? '#fff' : '#0f2f63'; mg.font = `700 ${n > 9 ? 22 : 26}px Figtree, sans-serif`; mg.fillText(n, R + x, R + y + 1.5);
   }
   mg.beginPath(); mg.arc(R, R, 6, 0, 7); mg.fillStyle = '#ff4a12'; mg.fill(); mg.lineWidth = 3; mg.strokeStyle = '#7a1d00'; mg.stroke();
 }

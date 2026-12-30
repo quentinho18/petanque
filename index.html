@@ -42,7 +42,7 @@ button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 .left u{width:11px;height:11px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#aab6c6 55%,#5c6a7d)}
 .left:has(u:nth-child(4)){gap:3px}.left:has(u:nth-child(4)) u{width:9px;height:9px}
 .left u.me{outline:2px solid var(--sun);outline-offset:0}
-.left.o u{background:radial-gradient(circle at 35% 30%,#ffd9bd,#c9713f 55%,#6d3015)}
+.left.o u{background:radial-gradient(circle at 35% 30%,#8d94a1,#24272e 50%,#0a0b0e)}
 .left u.off{background:none;box-shadow:inset 0 0 0 1.5px #ffffff70}
 #tools{display:flex;gap:8px}
 .ico{width:46px;height:46px;border-radius:50%;background:var(--paper);display:grid;place-items:center;box-shadow:0 4px 12px #0d1c3047;padding:0}
@@ -82,7 +82,7 @@ button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 #goal,#last{position:absolute;left:-4px;width:24px;height:4px;margin-bottom:-2px;border-radius:2px;background:#fff}
 #last{background:var(--red)}
 #goal::after{content:attr(data-t);position:absolute;left:31px;top:-9px;font-size:13px;font-weight:700;color:#fff;text-shadow:0 1px 4px #000c,0 0 2px #000a;white-space:nowrap}
-#nums{position:absolute;inset:0;overflow:hidden;pointer-events:none}#nums b{position:absolute;left:0;top:0;font:400 20px/1 "Bowlby One",Figtree,sans-serif;color:#0f2f63;-webkit-text-stroke:4px #fff;paint-order:stroke fill}#nums b.o{color:#4a1c06}
+#nums{position:absolute;inset:0;overflow:hidden;pointer-events:none}#nums b{position:absolute;left:0;top:0;font:400 20px/1 "Bowlby One",Figtree,sans-serif;color:#0f2f63;-webkit-text-stroke:4px #fff;paint-order:stroke fill}#nums b.o{color:#fff;-webkit-text-stroke-color:#0d0f13}
 #mark,#kaim{position:absolute;left:0;top:0;width:0;height:0}
 #mark::before{content:"";position:absolute;left:-9px;top:-30px;border:9px solid transparent;border-top:13px solid var(--sun);filter:drop-shadow(0 2px 2px #0008)}
 #kaim::before{content:"";position:absolute;left:-7px;top:-7px;width:14px;height:14px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 4px #000a}
@@ -186,15 +186,15 @@ label{display:block;font-weight:700;margin:0 0 5px}
   <button id="noyer" hidden></button>
   <div id="mates" hidden></div>
   <div id="foot" hidden>
-    <button class="mode" id="point" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 31Q30 -18 52 31" stroke-dasharray="1 5.5"/><path d="M2 34h72" opacity=".35"/><circle cx="57" cy="29" r="4.5" fill="currentColor"/><circle cx="69" cy="31" r="1.8" fill="#d8432b" stroke="#d8432b"/></svg>Pointer<small>en cloche</small></button>
-    <button class="mode" id="tir" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 14Q32 10 52 23"/><path d="M4 21h14M8 27h16" opacity=".5"/><path d="M2 34h72" opacity=".35"/><circle cx="56" cy="26" r="4.5" fill="currentColor"/><circle cx="67" cy="29" r="4.5" fill="#c9713f" stroke="#c9713f"/></svg>Tirer<small>tendu et fort</small></button>
+    <button class="mode" id="point" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 31Q30 -18 52 31" stroke-dasharray="1 5.5"/><path d="M2 34h72" opacity=".35"/><circle cx="57" cy="29" r="4.5" fill="#c9d1dc" stroke-width="1.8"/><circle cx="69" cy="31" r="1.8" fill="#d8432b" stroke="#d8432b"/></svg>Pointer<small>en cloche</small></button>
+    <button class="mode" id="tir" aria-pressed="false"><svg viewBox="0 0 76 36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 14Q32 10 52 23"/><path d="M4 21h14M8 27h16" opacity=".5"/><path d="M2 34h72" opacity=".35"/><circle cx="56" cy="26" r="4.5" fill="#c9d1dc" stroke-width="1.8"/><circle cx="67" cy="29" r="4.5" fill="#15171c" stroke="#15171c"/></svg>Tirer<small>tendu et fort</small></button>
   </div>
   <div id="tour" class="panel sign" role="status" hidden><h2></h2><p></p><button class="go" id="ready">Je suis prêt</button></div>
   <div id="film" aria-hidden="true"><i></i><i></i><b>Boule de match</b></div>
   <div id="say"><b></b><span></span></div>
 </div>
 
-<button id="ver" data-v="15">Version 15</button>
+<button id="ver" data-v="16">Version 16</button>
 <div id="home" hidden>
   <h1>Pétanque<small id="where">sur la place du village</small></h1>
   <div class="panel sign" id="main">
@@ -226,7 +226,7 @@ label{display:block;font-weight:700;margin:0 0 5px}
   <div class="panel sign" id="pair" hidden>
     <p class="note" id="pairt"></p>
     <label for="n1">Boules argentées</label><input class="nom" id="n1" maxlength="10" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
-    <label for="n2">Boules cuivrées</label><input class="nom" id="n2" maxlength="10" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+    <label for="n2">Boules noires</label><input class="nom" id="n2" maxlength="10" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
     <button class="go" id="pairgo">Commencer</button>
     <div class="two"><button class="alt" id="back4">Retour</button><button class="alt" id="pairc">Personnages</button></div>
   </div>

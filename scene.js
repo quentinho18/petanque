@@ -205,16 +205,12 @@ function makePerson(o) {
   return g;
 }
 
-function makeBoule(kind) { // 0 = joueur (acier clair), 1 = adversaire (cuivrée)
-  const lines = kind ? [.3, .34, .38, .62, .66, .7] : [.42, .5, .58];
-  const draw = bump => (g, w, h) => {
-    g.fillStyle = bump ? '#fff' : kind ? '#a04f26' : '#98a1ad'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(20,20,30,${rnd(.02, .12)})`; g.fillRect(rnd(w), rnd(h), rnd(2, 26), 1); }
-    g.strokeStyle = bump ? '#000' : kind ? '#3a1707' : '#2f3843'; g.lineWidth = bump ? 3 : 2.6;
-    for (const y of lines) { g.beginPath(); g.moveTo(0, y * h); g.lineTo(w, y * h); g.stroke(); }
-    for (const x of kind ? [.25, .75] : [.2, .3, .7, .8]) { g.beginPath(); g.moveTo(x * w, h * .1); g.lineTo(x * w, h * .9); g.stroke(); }
-  };
-  return new THREE.MeshPhongMaterial({ map: canvasTex(512, 256, draw(false)), bumpMap: canvasTex(512, 256, draw(true)), bumpScale: .0012, combine: THREE.MixOperation, reflectivity: kind ? .2 : .42, specular: C(kind ? 0xffc9a0 : 0xffffff), shininess: 70 });
+function makeBoule(kind) { // 0 = acier clair, 1 = noire ; lisses, sans stries
+  const map = canvasTex(512, 256, (g, w, h) => { // à peine nuancées, pour qu'on les voie rouler
+    g.fillStyle = kind ? '#0b0c0f' : '#98a1ad'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 70; i++) { const x = rnd(w), y = rnd(h), r = rnd(14, 46), q = g.createRadialGradient(x, y, 0, x, y, r), k = Math.random() < .5 ? '255,255,255' : '10,12,20', a = rnd(.03, kind ? .07 : .1); q.addColorStop(0, `rgba(${k},${a})`); q.addColorStop(1, `rgba(${k},0)`); g.fillStyle = q; for (const d of [-w, 0, w]) { g.save(); g.translate(d, 0); g.fillRect(x - r, y - r, 2 * r, 2 * r); g.restore(); } }
+  });
+  return new THREE.MeshPhongMaterial({ map, combine: THREE.MixOperation, reflectivity: kind ? .07 : .42, specular: C(0xffffff), shininess: kind ? 90 : 70 });
 }
 
 function facade(w, h, o) {
